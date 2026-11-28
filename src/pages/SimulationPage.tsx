@@ -11,6 +11,7 @@ import {
   Gauge,
   Play,
   RotateCcw,
+  Send,
   ShieldCheck,
   Thermometer,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
   createSimulationRequestId,
   applySimulationRainGuardOnEsp32,
   evaluateSimulationOnEsp32,
+  sendDummyNodeDataToEsp32,
   stopAutomaticSimulationOnEsp32,
 } from '../services/mqtt';
 import type { MqttSimulationProgressSnapshot, MqttSimulationSnapshot } from '../services/mqtt';
@@ -301,6 +303,9 @@ export function SimulationPage() {
   const [rainGuardPending, setRainGuardPending] = useState(false);
   const [rainGuardResult, setRainGuardResult] = useState<MqttSimulationSnapshot | null>(null);
   const [rainGuardError, setRainGuardError] = useState<string | null>(null);
+  const [dummyNodePending, setDummyNodePending] = useState<1 | 2 | null>(null);
+  const [dummyNodeUpdateResult, setDummyNodeUpdateResult] = useState<MqttSimulationSnapshot | null>(null);
+  const [dummyNodeUpdateError, setDummyNodeUpdateError] = useState<string | null>(null);
 
   const phase = phaseChoice === 'settings' ? settings.plant_phase : phaseChoice;
   const scheduleEnabled = form.scheduleEnabled ?? settings.watering_enabled;
@@ -317,6 +322,8 @@ export function SimulationPage() {
     setPhysicalExecutionRequestId(null);
     setPhysicalExecutionResult(null);
     setPhysicalExecutionConfirmed(false);
+    setDummyNodeUpdateResult(null);
+    setDummyNodeUpdateError(null);
   };
 
   const makeInput = (): IrrigationSimulationInput => {
@@ -545,6 +552,38 @@ export function SimulationPage() {
       setRainGuardPending(false);
     }
   };
+  const canSendDummyNodeData = mqttConnected && espOnline && dummyNodePending === null;
+  const sendDummyNodeData = async (nodeId: 1 | 2) => {
+    if (!canSendDummyNodeData) return;
+    setDummyNodeUpdateError(null);
+    setDummyNodeUpdateResult(null);
+    setDummyNodePending(nodeId);
+    try {
+      const sensor = nodeId === 1
+        ? {
+          soil: numberValue(form.soil1, 'Kelembapan tanah Node 1', 0, 100),
+          temperature: numberValue(form.temperature1, 'Suhu Node 1', -40, 80),
+          humidity: numberValue(form.humidity1, 'RH Node 1', 0, 100),
+        }
+        : {
+          soil: numberValue(form.soil2, 'Kelembapan tanah Node 2', 0, 100),
+          temperature: numberValue(form.temperature2, 'Suhu Node 2', -40, 80),
+          humidity: numberValue(form.humidity2, 'RH Node 2', 0, 100),
+        };
+      const response = await sendDummyNodeDataToEsp32(
+        createSimulationRequestId(),
+        nodeId,
+        sensor,
+      );
+      setDummyNodeUpdateResult(response);
+    } catch (cause) {
+      setDummyNodeUpdateError(cause instanceof Error
+        ? cause.message
+        : `Data dummy Node ${nodeId} tidak dapat dikirim.`);
+    } finally {
+      setDummyNodePending(null);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-8">
@@ -570,8 +609,9 @@ export function SimulationPage() {
         <CheckCircle2 className="mt-0.5 shrink-0" size={19} aria-hidden="true" />
         <p>
             Tahap hitung hanya menghasilkan pratinjau dan tidak mengubah relay. Eksekusi fisik memerlukan konfirmasi,
-            Gateway OTOMATIS, semua relay mati, dan flowmeter nyata menunjukkan aliran nol. Input dummy tidak masuk
-            ke telemetri Node 1–3; selama aktuator berjalan, cutoff volume/no-flow tetap berasal dari flowmeter fisik.
+            Gateway OTOMATIS, semua relay mati, dan flowmeter nyata menunjukkan aliran nol. Tombol kirim Node 1/2
+            hanya memperbarui tampilan dummy; soil yang mencapai ambang atas dapat mematikan relay yang sedang aktif,
+            tetapi data dummy tidak menggantikan telemetri sensor produksi. Cutoff volume/no-flow tetap memakai flowmeter fisik.
         </p>
       </div>
 
@@ -599,6 +639,20 @@ export function SimulationPage() {
             <NumberField id="temperature1" label="Suhu udara" value={form.temperature1} onChange={(value) => updateForm('temperature1', value)} unit="°C" min={-40} max={80} step={0.1} />
             <NumberField id="humidity1" label="Kelembapan udara" value={form.humidity1} onChange={(value) => updateForm('humidity1', value)} unit="%" min={0} max={100} step={0.1} />
           </div>
+          <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
+              Soil ≥ ambang atas ESP32 ({settings.soil_threshold_high}%) langsung menghentikan irigasi aktif. Perintah ini tidak bisa menyalakan relay.
+            </p>
+            <button
+              type="button"
+              onClick={() => void sendDummyNodeData(1)}
+              disabled={!canSendDummyNodeData}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-4 py-2.5 font-semibold text-blue-950 transition-colors hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100 dark:hover:bg-blue-500/20"
+            >
+              <Send size={16} aria-hidden="true" />
+              {dummyNodePending === 1 ? 'Mengirim Node 1…' : 'Kirim Node 1 ke ESP32'}
+            </button>
+          </div>
         </SectionCard>
 
         <SectionCard
@@ -611,8 +665,54 @@ export function SimulationPage() {
             <NumberField id="temperature2" label="Suhu udara" value={form.temperature2} onChange={(value) => updateForm('temperature2', value)} unit="°C" min={-40} max={80} step={0.1} />
             <NumberField id="humidity2" label="Kelembapan udara" value={form.humidity2} onChange={(value) => updateForm('humidity2', value)} unit="%" min={0} max={100} step={0.1} />
           </div>
+          <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
+              Soil ≥ ambang atas ESP32 ({settings.soil_threshold_high}%) langsung menghentikan irigasi aktif. Perintah ini tidak bisa menyalakan relay.
+            </p>
+            <button
+              type="button"
+              onClick={() => void sendDummyNodeData(2)}
+              disabled={!canSendDummyNodeData}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-4 py-2.5 font-semibold text-blue-950 transition-colors hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100 dark:hover:bg-blue-500/20"
+            >
+              <Send size={16} aria-hidden="true" />
+              {dummyNodePending === 2 ? 'Mengirim Node 2…' : 'Kirim Node 2 ke ESP32'}
+            </button>
+          </div>
         </SectionCard>
       </div>
+      {(dummyNodeUpdateResult || dummyNodeUpdateError || !mqttConnected || !espOnline) && (
+        <div
+          className={`rounded-2xl border p-4 text-sm leading-6 ${
+            dummyNodeUpdateError
+              ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-100'
+              : 'border-blue-300 bg-blue-50 text-blue-950 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100'
+          }`}
+          role={dummyNodeUpdateError ? 'alert' : 'status'}
+          aria-live={dummyNodeUpdateError ? 'assertive' : 'polite'}
+        >
+          {dummyNodeUpdateError ? (
+            <p>{dummyNodeUpdateError}</p>
+          ) : dummyNodeUpdateResult?.dummyNodeUpdate ? (
+            <>
+              <p className="font-semibold">{dummyNodeUpdateResult.message}</p>
+              <p className="mt-1">
+                ESP32 menerima Node {dummyNodeUpdateResult.dummyNodeUpdate.nodeId}: soil {formatValue(dummyNodeUpdateResult.dummyNodeUpdate.soil)}%, suhu {formatValue(dummyNodeUpdateResult.dummyNodeUpdate.temperature)} °C, RH {formatValue(dummyNodeUpdateResult.dummyNodeUpdate.humidity)}%.
+                {' '}Ambang atas ESP32 {formatValue(dummyNodeUpdateResult.dummySoilUpperThreshold)}%.
+                {dummyNodeUpdateResult.dummySoilCutoff
+                  ? ' Semua relay irigasi/fertigasi dan pompa telah dimatikan.'
+                  : dummyNodeUpdateResult.dummySoilAboveUpper
+                    ? ' Soil sudah mencapai ambang, tetapi tidak ada irigasi aktif untuk dihentikan.'
+                    : ' Relay tidak diubah.'}
+              </p>
+            </>
+          ) : !mqttConnected ? (
+            <p>Hubungkan MQTT untuk mengirim nilai dummy ke ESP32.</p>
+          ) : (
+            <p>Menunggu ESP32 online untuk mengirim nilai dummy.</p>
+          )}
+        </div>
+      )}
 
       <SectionCard
         title="Cuaca, larutan, dan fase tanaman"

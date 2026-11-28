@@ -231,6 +231,15 @@ export interface MqttSimulationSnapshot {
   postFlushLiters: number | null;
   scheduleDurationSeconds: number | null;
   dummyInput: MqttSimulationDummyInputSnapshot | null;
+  dummyNodeUpdate: {
+    nodeId: 1 | 2;
+    soil: number;
+    temperature: number;
+    humidity: number;
+  } | null;
+  dummySoilAboveUpper: boolean | null;
+  dummySoilCutoff: boolean | null;
+  dummySoilUpperThreshold: number | null;
   updatedAt: string;
 }
 
@@ -1397,6 +1406,24 @@ function updateFromTopic(topic: string, payload: string) {
       postFlushLiters: parseNumeric(parsed.post_flush_liters),
       scheduleDurationSeconds: parseNumeric(parsed.schedule_duration_seconds),
       dummyInput: parseSimulationDummyInput(parsed.input),
+      dummyNodeUpdate: (parsed.dummy_node_id === 1 || parsed.dummy_node_id === 2) &&
+        parseNumeric(parsed.dummy_node_soil) !== null &&
+        parseNumeric(parsed.dummy_node_temperature) !== null &&
+        parseNumeric(parsed.dummy_node_humidity) !== null
+        ? {
+          nodeId: parsed.dummy_node_id,
+          soil: parseNumeric(parsed.dummy_node_soil)!,
+          temperature: parseNumeric(parsed.dummy_node_temperature)!,
+          humidity: parseNumeric(parsed.dummy_node_humidity)!,
+        }
+        : null,
+      dummySoilAboveUpper: typeof parsed.dummy_soil_above_upper === 'boolean'
+        ? parsed.dummy_soil_above_upper
+        : null,
+      dummySoilCutoff: typeof parsed.dummy_soil_cutoff === 'boolean'
+        ? parsed.dummy_soil_cutoff
+        : null,
+      dummySoilUpperThreshold: parseNumeric(parsed.dummy_soil_upper_threshold),
       updatedAt: now,
     };
     setSnapshot({
@@ -2053,6 +2080,52 @@ export async function evaluateSimulationOnEsp32(
   }
   if (response.state !== 'evaluated') {
     throw new Error(response.message || 'ESP32 menolak evaluasi simulasi.');
+  }
+  return response;
+}
+
+export async function sendDummyNodeDataToEsp32(
+  requestId: string,
+  nodeId: 1 | 2,
+  sensor: { soil: number; temperature: number; humidity: number },
+): Promise<MqttSimulationSnapshot> {
+  if (!requestId || requestId.length > 40) {
+    throw new Error('ID simulasi tidak valid.');
+  }
+  if (
+    !Number.isFinite(sensor.soil) || sensor.soil < 0 || sensor.soil > 100 ||
+    !Number.isFinite(sensor.temperature) || sensor.temperature < -40 || sensor.temperature > 80 ||
+    !Number.isFinite(sensor.humidity) || sensor.humidity < 0 || sensor.humidity > 100
+  ) {
+    throw new Error('Nilai dummy Node harus berada dalam rentang sensor yang valid.');
+  }
+
+  await publishMqttWithAck(
+    TOPIC_SIMULATION_COMMAND,
+    JSON.stringify({
+      action: 'DUMMY_UPDATE',
+      request_id: requestId,
+      input: { node_id: nodeId, ...sensor },
+    }),
+    TOPIC_SIMULATION_STATUS,
+    (_topic, message) => {
+      const parsed = parseMqttJsonPayload(message);
+      return parsed?.request_id === requestId &&
+        (parsed.state === 'evaluated' || parsed.state === 'stopped' || parsed.state === 'rejected');
+    },
+    15_000,
+    { retain: false, qos: 1 },
+  );
+
+  const response = snapshot.simulationSnapshot;
+  if (!response || response.requestId !== requestId) {
+    throw new Error('ESP32 tidak mengirim konfirmasi data dummy Node.');
+  }
+  if (response.state === 'rejected') {
+    throw new Error(response.message || 'ESP32 menolak data dummy Node.');
+  }
+  if (!response.dummyNodeUpdate) {
+    throw new Error('Konfirmasi ESP32 tidak memuat nilai dummy Node yang dikirim.');
   }
   return response;
 }

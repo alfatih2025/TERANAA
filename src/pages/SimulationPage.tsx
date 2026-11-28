@@ -483,6 +483,19 @@ export function SimulationPage() {
     rainChanceValue >= 85 &&
     rainChanceValue <= 100 &&
     !rainGuardPending;
+  const rainGuardDisabledReason = rainGuardPending
+    ? 'Perintah guard hujan sedang dikirim; tunggu konfirmasi ESP32.'
+    : !mqttConnected
+      ? 'Hubungkan MQTT terlebih dahulu.'
+      : !espOnline
+        ? 'ESP32 belum online.'
+        : !Number.isFinite(rainChanceValue) || rainChanceValue < 85 || rainChanceValue > 100
+          ? 'Masukkan peluang hujan antara 85% dan 100%.'
+          : !hardwareStatusFresh
+            ? 'Menunggu status aktuator terbaru dari ESP32.'
+            : actuatorSnapshot?.irigasi !== true || actuatorSnapshot?.pompa !== true
+              ? `Irigasi dan pompa harus sama-sama ON (sekarang: irigasi ${actuatorSnapshot?.irigasi === true ? 'ON' : actuatorSnapshot?.irigasi === false ? 'OFF' : 'belum diketahui'}, pompa ${actuatorSnapshot?.pompa === true ? 'ON' : actuatorSnapshot?.pompa === false ? 'OFF' : 'belum diketahui'}).`
+              : null;
   const firmwareSimulationResult = firmwarePreviewResult;
   const firmwareSimulationStatus = simulationRequestId !== null &&
     simulationSnapshot?.requestId === simulationRequestId
@@ -931,11 +944,17 @@ export function SimulationPage() {
             type="button"
             onClick={applyRainGuard}
             disabled={!canApplyRainGuard}
+            aria-describedby={rainGuardDisabledReason ? 'rain-guard-disabled-reason' : undefined}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-50 px-4 py-2.5 font-semibold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100 dark:hover:bg-amber-500/20 sm:w-auto"
           >
             <AlertTriangle size={17} aria-hidden="true" />
             {rainGuardPending ? 'Mengirim guard hujan…' : 'Uji P3 · batalkan irigasi jika hujan ≥85%'}
           </button>
+          {rainGuardDisabledReason && (
+            <p id="rain-guard-disabled-reason" className="text-sm text-slate-600 dark:text-slate-400" role="status" aria-live="polite">
+              Tombol Uji P3 belum aktif: {rainGuardDisabledReason}
+            </p>
+          )}
           {rainGuardError && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{rainGuardError}</p>}
           {rainGuardResult && (
             <p className="text-sm text-amber-900 dark:text-amber-100" role="status" aria-live="polite">

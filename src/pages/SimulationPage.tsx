@@ -22,6 +22,7 @@ import {
   applySimulationRainGuardOnEsp32,
   evaluateSimulationOnEsp32,
   sendDummyNodeDataToEsp32,
+  sendDummyWeatherDataToEsp32,
   stopAutomaticSimulationOnEsp32,
 } from '../services/mqtt';
 import type { MqttSimulationProgressSnapshot, MqttSimulationSnapshot } from '../services/mqtt';
@@ -306,6 +307,9 @@ export function SimulationPage() {
   const [dummyNodePending, setDummyNodePending] = useState<1 | 2 | null>(null);
   const [dummyNodeUpdateResult, setDummyNodeUpdateResult] = useState<MqttSimulationSnapshot | null>(null);
   const [dummyNodeUpdateError, setDummyNodeUpdateError] = useState<string | null>(null);
+  const [dummyWeatherPending, setDummyWeatherPending] = useState(false);
+  const [dummyWeatherUpdateResult, setDummyWeatherUpdateResult] = useState<MqttSimulationSnapshot | null>(null);
+  const [dummyWeatherUpdateError, setDummyWeatherUpdateError] = useState<string | null>(null);
 
   const phase = phaseChoice === 'settings' ? settings.plant_phase : phaseChoice;
   const scheduleEnabled = form.scheduleEnabled ?? settings.watering_enabled;
@@ -324,6 +328,8 @@ export function SimulationPage() {
     setPhysicalExecutionConfirmed(false);
     setDummyNodeUpdateResult(null);
     setDummyNodeUpdateError(null);
+    setDummyWeatherUpdateResult(null);
+    setDummyWeatherUpdateError(null);
   };
 
   const makeInput = (): IrrigationSimulationInput => {
@@ -522,6 +528,8 @@ export function SimulationPage() {
     setPhysicalExecutionRequestId(null);
     setPhysicalExecutionResult(null);
     setPhysicalExecutionConfirmed(false);
+    setDummyWeatherUpdateResult(null);
+    setDummyWeatherUpdateError(null);
   };
   const stopPhysicalSimulation = async () => {
     if (!canStopPhysicalSimulation) return;
@@ -582,6 +590,29 @@ export function SimulationPage() {
         : `Data dummy Node ${nodeId} tidak dapat dikirim.`);
     } finally {
       setDummyNodePending(null);
+    }
+  };
+  const sendDummyWeatherData = async () => {
+    if (!mqttConnected || !espOnline || dummyWeatherPending) return;
+    setDummyWeatherUpdateError(null);
+    setDummyWeatherUpdateResult(null);
+    setDummyWeatherPending(true);
+    try {
+      const response = await sendDummyWeatherDataToEsp32(
+        createSimulationRequestId(),
+        {
+          rainChance: numberValue(form.rainChance, 'Peluang hujan', 0, 100),
+          ph: numberValue(form.ph, 'pH larutan', 0, 14),
+          phase,
+        },
+      );
+      setDummyWeatherUpdateResult(response);
+    } catch (cause) {
+      setDummyWeatherUpdateError(cause instanceof Error
+        ? cause.message
+        : 'Data dummy cuaca tidak dapat dikirim.');
+    } finally {
+      setDummyWeatherPending(false);
     }
   };
 
@@ -654,7 +685,6 @@ export function SimulationPage() {
             </button>
           </div>
         </SectionCard>
-
         <SectionCard
           title="Sensor Node 2 · Bedeng B"
           description="Dua node tanah digabung untuk menentukan kelembapan representatif dan minimum."
@@ -732,6 +762,35 @@ export function SimulationPage() {
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{settingsLoading ? 'Memuat konfigurasi web…' : 'Fase menentukan ambang skor dan faktor dosis.'}</p>
           </div>
         </div>
+        <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
+            Mengirim nilai dummy ke layar TFT/web saja; tidak mengubah sensor cuaca atau relay. Untuk uji cutoff hujan saat pompa ON, gunakan tombol Uji P3 di bawah.
+          </p>
+          <button
+            type="button"
+            onClick={() => void sendDummyWeatherData()}
+            disabled={!mqttConnected || !espOnline || dummyWeatherPending}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-4 py-2.5 font-semibold text-blue-950 transition-colors hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100 dark:hover:bg-blue-500/20"
+          >
+            <Send size={16} aria-hidden="true" />
+            {dummyWeatherPending ? 'Mengirim data cuaca…' : 'Kirim cuaca, larutan & fase ke ESP32'}
+          </button>
+        </div>
+        {dummyWeatherUpdateError && (
+          <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">
+            {dummyWeatherUpdateError}
+          </p>
+        )}
+        {dummyWeatherUpdateResult?.dummyWeatherUpdate && (
+          <p className="mt-3 rounded-xl border border-blue-300 bg-blue-50 p-3 text-sm leading-6 text-blue-950 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100" role="status" aria-live="polite">
+            ESP32 mengonfirmasi: hujan {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.rainChance)}%, pH {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.ph)}, fase {dummyWeatherUpdateResult.dummyWeatherUpdate.phase}. Nilai tampil di TFT; relay tidak diubah. Untuk Prioritas 3, kirim peluang hujan ≥85% lalu tekan Uji P3.
+          </p>
+        )}
+        {(!mqttConnected || !espOnline) && (
+          <p className="mt-3 text-xs text-amber-800 dark:text-amber-200">
+            {!mqttConnected ? 'Hubungkan MQTT untuk mengirim data.' : 'Menunggu ESP32 online.'}
+          </p>
+        )}
       </SectionCard>
 
       <SectionCard

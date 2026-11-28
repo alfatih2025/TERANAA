@@ -237,6 +237,11 @@ export interface MqttSimulationSnapshot {
     temperature: number;
     humidity: number;
   } | null;
+  dummyWeatherUpdate: {
+    rainChance: number;
+    ph: number;
+    phase: string;
+  } | null;
   dummySoilAboveUpper: boolean | null;
   dummySoilCutoff: boolean | null;
   dummySoilUpperThreshold: number | null;
@@ -1417,6 +1422,16 @@ function updateFromTopic(topic: string, payload: string) {
           humidity: parseNumeric(parsed.dummy_node_humidity)!,
         }
         : null,
+      dummyWeatherUpdate: parsed.dummy_weather_update === true &&
+        parseNumeric(parsed.dummy_rain_chance) !== null &&
+        parseNumeric(parsed.dummy_ph) !== null &&
+        typeof parsed.dummy_phase === 'string'
+        ? {
+          rainChance: parseNumeric(parsed.dummy_rain_chance)!,
+          ph: parseNumeric(parsed.dummy_ph)!,
+          phase: parsed.dummy_phase,
+        }
+        : null,
       dummySoilAboveUpper: typeof parsed.dummy_soil_above_upper === 'boolean'
         ? parsed.dummy_soil_above_upper
         : null,
@@ -2126,6 +2141,51 @@ export async function sendDummyNodeDataToEsp32(
   }
   if (!response.dummyNodeUpdate) {
     throw new Error('Konfirmasi ESP32 tidak memuat nilai dummy Node yang dikirim.');
+  }
+  return response;
+}
+
+export async function sendDummyWeatherDataToEsp32(
+  requestId: string,
+  data: { rainChance: number; ph: number; phase: 'vegetatif' | 'generatif' },
+): Promise<MqttSimulationSnapshot> {
+  if (!requestId || requestId.length > 40) {
+    throw new Error('ID simulasi tidak valid.');
+  }
+  if (
+    !Number.isFinite(data.rainChance) || data.rainChance < 0 || data.rainChance > 100 ||
+    !Number.isFinite(data.ph) || data.ph < 0 || data.ph > 14 ||
+    (data.phase !== 'vegetatif' && data.phase !== 'generatif')
+  ) {
+    throw new Error('Nilai dummy cuaca, pH, atau fase tanaman tidak valid.');
+  }
+
+  await publishMqttWithAck(
+    TOPIC_SIMULATION_COMMAND,
+    JSON.stringify({
+      action: 'DUMMY_WEATHER_UPDATE',
+      request_id: requestId,
+      input: data,
+    }),
+    TOPIC_SIMULATION_STATUS,
+    (_topic, message) => {
+      const parsed = parseMqttJsonPayload(message);
+      return parsed?.request_id === requestId &&
+        (parsed.state === 'evaluated' || parsed.state === 'rejected');
+    },
+    15_000,
+    { retain: false, qos: 1 },
+  );
+
+  const response = snapshot.simulationSnapshot;
+  if (!response || response.requestId !== requestId) {
+    throw new Error('ESP32 tidak mengirim konfirmasi data dummy cuaca.');
+  }
+  if (response.state === 'rejected') {
+    throw new Error(response.message || 'ESP32 menolak data dummy cuaca.');
+  }
+  if (!response.dummyWeatherUpdate) {
+    throw new Error('Konfirmasi ESP32 tidak memuat data cuaca dummy yang dikirim.');
   }
   return response;
 }

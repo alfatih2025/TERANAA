@@ -85,7 +85,7 @@ function normalizeSettings(input: Partial<Settings> | null | undefined): Setting
   const rawHumidityHigh = toFiniteNumber((value as Record<string, unknown>).humidity_threshold_high ?? (value as Record<string, unknown>).air_humidity_high, defaults.humidityRange[1]);
 
   const [soilLow, soilHigh] = [rawLow, rawHigh].sort((a, b) => a - b);
-  const critical = Math.min(Math.max(0, rawCritical), soilLow);
+  const critical = Math.min(Math.max(0, rawCritical), 100);
 
   return {
     ...value,

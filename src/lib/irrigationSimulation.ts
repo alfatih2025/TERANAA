@@ -35,6 +35,7 @@ export interface IrrigationSimulationInput {
   upperSoil: number;
   activeScoreThreshold: number;
   lowerScoreThreshold: number;
+  scoreOverride: number | null;
   highTemperatureThreshold: number;
   lowHumidityThreshold: number;
   previousCycleActive: boolean;
@@ -177,6 +178,7 @@ function validateInput(input: IrrigationSimulationInput) {
   validateRange(input.upperSoil, 'Ambang tanah atas', 0, 100);
   validateRange(input.activeScoreThreshold, 'Ambang skor aktif', 0, 100);
   validateRange(input.lowerScoreThreshold, 'Ambang skor bawah', 0, 100);
+  validateRange(input.scoreOverride, 'Override skor irigasi', 0, 100);
   validateRange(input.highTemperatureThreshold, 'Ambang suhu tinggi', 0, 80);
   validateRange(input.lowHumidityThreshold, 'Ambang RH rendah', 0, 100);
   validateRange(input.hour, 'Jam', 0, 23);
@@ -438,7 +440,8 @@ export function evaluateIrrigationScenario(input: IrrigationSimulationInput): Ir
   );
   const rainPenalty = clamp((clamp(input.rainChance, 0, 100) / 100) * 40, 0, 40);
   const interaction = clamp((soilScore * vpdScore) / 75, 0, 20);
-  const scoreTotal = clamp(soilScore + vpdScore + interaction - rainPenalty, 0, 100);
+  const calculatedScoreTotal = clamp(soilScore + vpdScore + interaction - rainPenalty, 0, 100);
+  const scoreTotal = input.scoreOverride ?? calculatedScoreTotal;
   const cycleActive = scoreTotal >= input.activeScoreThreshold
     ? true
     : scoreTotal <= input.lowerScoreThreshold

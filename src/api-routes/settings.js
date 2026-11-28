@@ -115,7 +115,7 @@ function normalizeSettings(input = {}) {
     temp_threshold_low: safeTempLow,
     soil_threshold_low: safeSoilLow,
     soil_threshold_high: safeSoilHigh,
-    soil_threshold_critical: Math.min(Math.max(0, soilCritical), safeSoilLow),
+    soil_threshold_critical: Math.min(Math.max(0, soilCritical), 100),
     humidity_threshold_low: safeHumidityLow,
     humidity_threshold_high: safeHumidityHigh,
     auto_report: Boolean(obj.auto_report),

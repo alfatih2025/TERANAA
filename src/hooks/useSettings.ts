@@ -158,7 +158,7 @@ function normalizeSettings(input: Partial<Settings> | null | undefined): Setting
 
   const [soilLow, soilHigh] = clampRange(rawLow, rawHigh, 0, 100, defaults.soil_threshold_low, defaults.soil_threshold_high);
   const [humidityLow, humidityHigh] = clampRange(rawHumidityLow, rawHumidityHigh, 0, 100, defaults.humidityRange[0], defaults.humidityRange[1]);
-  const critical = Math.min(Math.max(0, rawCritical), soilLow);
+  const critical = Math.min(Math.max(0, rawCritical), 100);
 
   return {
     ...value,

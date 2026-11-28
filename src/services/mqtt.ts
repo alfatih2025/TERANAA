@@ -254,6 +254,7 @@ export interface MqttSimulationDummyInputSnapshot {
   fertilizerIntervalDays: number;
   lastFertilizerDay: number;
   lastFertilizerMonth: number;
+  scoreOverride: number | null;
   forceBiologicalWindow: boolean;
   scheduleEnabled: boolean;
   scheduleTime: string;
@@ -852,6 +853,7 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
   const fertilizerIntervalDays = requiredNumber('fertilizerIntervalDays');
   const lastFertilizerDay = requiredNumber('lastFertilizerDay');
   const lastFertilizerMonth = requiredNumber('lastFertilizerMonth');
+  const scoreOverride = nullableNumber(input, 'scoreOverride');
 
   if (
     !node1 ||
@@ -880,6 +882,8 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
     fertilizerIntervalDays === null ||
     lastFertilizerDay === null ||
     lastFertilizerMonth === null ||
+    (scoreOverride !== undefined && scoreOverride !== null && scoreOverride < 0) ||
+    (scoreOverride !== undefined && scoreOverride !== null && scoreOverride > 100) ||
     typeof input.phase !== 'string' ||
     typeof input.scheduleTime !== 'string'
   ) {
@@ -914,6 +918,7 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
     fertilizerIntervalDays,
     lastFertilizerDay,
     lastFertilizerMonth,
+    scoreOverride: scoreOverride ?? null,
     forceBiologicalWindow,
     scheduleEnabled,
     scheduleTime: input.scheduleTime,
@@ -2078,6 +2083,40 @@ export async function stopAutomaticSimulationOnEsp32(
   }
   if (response.state !== 'stopped') {
     throw new Error(response.message || 'ESP32 menolak perintah penghentian aktuator.');
+  }
+  return response;
+}
+
+export async function applySimulationRainGuardOnEsp32(
+  requestId: string,
+  rainChance: number,
+): Promise<MqttSimulationSnapshot> {
+  if (!requestId || requestId.length > 40) {
+    throw new Error('ID perintah guard hujan tidak valid.');
+  }
+  if (!Number.isFinite(rainChance) || rainChance < 85 || rainChance > 100) {
+    throw new Error('Peluang hujan harus 85–100% untuk menjalankan guard prioritas 3.');
+  }
+
+  await publishMqttWithAck(
+    TOPIC_SIMULATION_COMMAND,
+    JSON.stringify({ action: 'RAIN_GUARD', request_id: requestId, rainChance }),
+    TOPIC_SIMULATION_STATUS,
+    (_topic, message) => {
+      const parsed = parseMqttJsonPayload(message);
+      return parsed?.request_id === requestId &&
+        (parsed.state === 'stopped' || parsed.state === 'rejected');
+    },
+    15_000,
+    { retain: false, qos: 1 },
+  );
+
+  const response = snapshot.simulationSnapshot;
+  if (!response || response.requestId !== requestId) {
+    throw new Error('ESP32 tidak mengirim konfirmasi guard hujan.');
+  }
+  if (response.state !== 'stopped') {
+    throw new Error(response.message || 'ESP32 menolak guard hujan.');
   }
   return response;
 }

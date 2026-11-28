@@ -388,6 +388,9 @@ export function SettingsPage() {
                   <input disabled={!isAdmin} type="number" value={formData.soil_threshold_critical ?? settings?.soil_threshold_critical ?? phaseProfile.criticalSoil} onChange={(e) => updateField('soil_threshold_critical', Number(e.target.value))} className="w-full rounded-xl border border-gray-200 bg-white light-card px-4 py-3 dark:bg-gray-900 dark:border-gray-800" />
                 </div>
               </div>
+              <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
+                Ambang kritis dapat diatur terpisah dari ambang bawah, misalnya 55% untuk uji prioritas kekeringan.
+              </p>
             </div>
           </div>
         </motion.div>

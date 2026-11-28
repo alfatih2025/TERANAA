@@ -28,6 +28,7 @@ function scenario(overrides: Partial<IrrigationSimulationInput> = {}): Irrigatio
     upperSoil: 75,
     activeScoreThreshold: 55,
     lowerScoreThreshold: 25,
+    scoreOverride: null,
     highTemperatureThreshold: 35,
     lowHumidityThreshold: 60,
     previousCycleActive: false,
@@ -62,6 +63,33 @@ test('critical dryness selects emergency irrigation ahead of score-based fertiga
   assert.equal(result.actuator.stage, 'IRIGASI');
   assert.ok(result.waterTarget);
   assert.ok(result.waterTarget.appliedLiters >= 1.2);
+});
+
+test('configured 55 percent critical threshold triggers priority 2 below 55 percent', () => {
+  const result = evaluateIrrigationScenario(scenario({
+    node1: { soil: 54, temperature: 28, humidity: 65 },
+    node2: { soil: 58, temperature: 29, humidity: 62 },
+    criticalSoil: 55,
+  }));
+
+  assert.equal(result.irrigationDecision, 'EMERGENCY');
+  assert.equal(result.priority, 'Prioritas 2 · Kekeringan kritis');
+});
+
+test('manual score override drives priority 4 and its displayed water target', () => {
+  const result = evaluateIrrigationScenario(scenario({
+    node1: { soil: 60, temperature: 28, humidity: 65 },
+    node2: { soil: 60, temperature: 29, humidity: 62 },
+    rainChance: 65,
+    scoreOverride: 70,
+  }));
+
+  assert.equal(result.score.total, 70);
+  assert.equal(result.irrigationDecision, 'SCORE_TRIGGER');
+  assert.equal(result.priority, 'Prioritas 4 · Irigasi air bersih');
+  assert.ok(result.waterTarget);
+  assert.equal(result.waterTarget.scoreFactor, 1.4);
+  assert.ok(result.waterTarget.appliedLiters > 0);
 });
 
 test('Karhutla protection takes priority and keeps virtual relay outputs interlocked', () => {

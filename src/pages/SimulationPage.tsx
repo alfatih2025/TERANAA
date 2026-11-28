@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, useSettings } from '../context/SettingsContext';
 import { useMqttStatus } from '../hooks/useMqttStatus';
 import {
   createSimulationRequestId,
+  applySimulationRainGuardOnEsp32,
   evaluateSimulationOnEsp32,
   stopAutomaticSimulationOnEsp32,
 } from '../services/mqtt';
@@ -69,6 +70,7 @@ type SimulationForm = {
   upperSoil: string;
   activeScoreThreshold: string;
   lowerScoreThreshold: string;
+  scoreOverride: string;
   highTemperatureThreshold: string;
   lowHumidityThreshold: string;
 };
@@ -118,6 +120,7 @@ function makeInitialForm(): SimulationForm {
     upperSoil: '',
     activeScoreThreshold: '',
     lowerScoreThreshold: '',
+    scoreOverride: '',
     highTemperatureThreshold: '',
     lowHumidityThreshold: '',
   };
@@ -295,6 +298,9 @@ export function SimulationPage() {
   const [physicalExecutionConfirmed, setPhysicalExecutionConfirmed] = useState(false);
   const [physicalStopPending, setPhysicalStopPending] = useState(false);
   const [physicalStopError, setPhysicalStopError] = useState<string | null>(null);
+  const [rainGuardPending, setRainGuardPending] = useState(false);
+  const [rainGuardResult, setRainGuardResult] = useState<MqttSimulationSnapshot | null>(null);
+  const [rainGuardError, setRainGuardError] = useState<string | null>(null);
 
   const phase = phaseChoice === 'settings' ? settings.plant_phase : phaseChoice;
   const scheduleEnabled = form.scheduleEnabled ?? settings.watering_enabled;
@@ -356,6 +362,7 @@ export function SimulationPage() {
       upperSoil: optionalNumber(form.upperSoil, settings.soil_threshold_high, 'Ambang tanah atas', 0, 100),
       activeScoreThreshold: optionalNumber(form.activeScoreThreshold, activeScoreDefault, 'Ambang skor aktif', 0, 100),
       lowerScoreThreshold: optionalNumber(form.lowerScoreThreshold, lowerScoreDefault, 'Ambang skor bawah', 0, 100),
+      scoreOverride: nullableNumber(form.scoreOverride, 'Skor irigasi manual', 0, 100),
       highTemperatureThreshold: optionalNumber(form.highTemperatureThreshold, settings.temp_threshold_high, 'Ambang suhu tinggi', 0, 80),
       lowHumidityThreshold: optionalNumber(form.lowHumidityThreshold, settings.humidity_threshold_low, 'Ambang RH rendah', 0, 100),
       previousCycleActive: form.previousCycleActive,
@@ -454,6 +461,15 @@ export function SimulationPage() {
       actuatorSnapshot?.fertigasi === true ||
       actuatorSnapshot?.pompa === true) &&
     !physicalStopPending;
+  const rainChanceValue = Number(form.rainChance);
+  const canApplyRainGuard = mqttConnected &&
+    espOnline &&
+    hardwareStatusFresh &&
+    actuatorSnapshot?.irigasi === true &&
+    actuatorSnapshot.pompa === true &&
+    rainChanceValue >= 85 &&
+    rainChanceValue <= 100 &&
+    !rainGuardPending;
   const firmwareSimulationResult = firmwarePreviewResult;
   const firmwareSimulationStatus = simulationRequestId !== null &&
     simulationSnapshot?.requestId === simulationRequestId
@@ -511,6 +527,22 @@ export function SimulationPage() {
       setPhysicalStopError(cause instanceof Error ? cause.message : 'Perintah berhenti tidak dapat dikirim.');
     } finally {
       setPhysicalStopPending(false);
+    }
+  };
+  const applyRainGuard = async () => {
+    if (!canApplyRainGuard) return;
+    setRainGuardError(null);
+    setRainGuardPending(true);
+    const requestId = createSimulationRequestId();
+    try {
+      const response = await applySimulationRainGuardOnEsp32(requestId, rainChanceValue);
+      setRainGuardResult(response);
+    } catch (cause) {
+      setRainGuardError(cause instanceof Error
+        ? cause.message
+        : 'Guard hujan tidak dapat diterapkan.');
+    } finally {
+      setRainGuardPending(false);
     }
   };
 
@@ -604,14 +636,14 @@ export function SimulationPage() {
 
       <SectionCard
         title="Node 3 · Karhutla gambut"
-        description="Aktifkan untuk menghitung indeks FDRS dan prioritas rewetting. Jika offline, jalur Karhutla dilewati."
+        description="Input ini hanya untuk simulasi; Node 3 fisik boleh offline. Nilai dummy tampil di web dan TFT, tanpa mengganti telemetri sensor."
         icon={<Flame size={19} />}
       >
         <div className="space-y-4">
           <CheckField
             checked={form.node3Online}
-            label="Node 3 online"
-            description="Mengaktifkan perhitungan FFMC, DMC, DC, ISI, BUI, FWI, dan prioritas kebakaran."
+            label="Gunakan Node 3 dummy untuk evaluasi"
+            description="Gunakan suhu gambut ≥40°C atau override FWI level 2+ untuk memicu pratinjau prioritas 1."
             onChange={(checked) => updateForm('node3Online', checked)}
           />
           {form.node3Online && (
@@ -680,6 +712,7 @@ export function SimulationPage() {
               <NumberField id="upper-soil" label="Ambang atas tanah" value={form.upperSoil} onChange={(value) => updateForm('upperSoil', value)} unit="%" min={0} max={100} placeholder={String(settings.soil_threshold_high)} />
               <NumberField id="score-active" label="Ambang skor aktif" value={form.activeScoreThreshold} onChange={(value) => updateForm('activeScoreThreshold', value)} unit="poin" min={0} max={100} placeholder={phase === 'vegetatif' ? '55' : '60'} />
               <NumberField id="score-lower" label="Ambang skor nonaktif" value={form.lowerScoreThreshold} onChange={(value) => updateForm('lowerScoreThreshold', value)} unit="poin" min={0} max={100} placeholder={phase === 'vegetatif' ? '25' : '35'} />
+              <NumberField id="score-override" label="Input skor P4 (opsional)" value={form.scoreOverride} onChange={(value) => updateForm('scoreOverride', value)} unit="poin" min={0} max={100} step={0.1} placeholder="Hitung dari sensor" />
               <NumberField id="temp-high-threshold" label="Ambang suhu tinggi" value={form.highTemperatureThreshold} onChange={(value) => updateForm('highTemperatureThreshold', value)} unit="°C" min={0} max={80} placeholder={String(settings.temp_threshold_high)} />
               <NumberField id="humidity-low-threshold" label="Ambang RH rendah" value={form.lowHumidityThreshold} onChange={(value) => updateForm('lowHumidityThreshold', value)} unit="%" min={0} max={100} placeholder={String(settings.humidity_threshold_low)} />
               <CheckField checked={form.automaticMode} label="Mode OTOMATIS" description="Jika tidak aktif, evaluasi otomatis dilewati." onChange={(checked) => updateForm('automaticMode', checked)} />
@@ -687,6 +720,9 @@ export function SimulationPage() {
               <CheckField checked={form.irrigationCooldownReady} label="Cooldown irigasi selesai (pratinjau)" description="Eksekusi fisik tetap memakai cooldown aktual ESP32." onChange={(checked) => updateForm('irrigationCooldownReady', checked)} />
               <CheckField checked={form.fireCooldownReady} label="Cooldown Karhutla selesai (pratinjau)" description="Eksekusi fisik tetap memakai cooldown aktual ESP32." onChange={(checked) => updateForm('fireCooldownReady', checked)} />
             </div>
+            <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+              Jika diisi, skor ini menggantikan skor total simulasi untuk pemicu prioritas 4 dan perhitungan target volume. Untuk uji P4, tanah harus di atas ambang kritis, di bawah ambang atas, dan hujan kurang dari 85%. Kosongkan agar skor dihitung dari sensor/cuaca.
+            </p>
           </div>
 
           <div>
@@ -727,6 +763,26 @@ export function SimulationPage() {
             <RotateCcw size={17} aria-hidden="true" />
             Reset
           </button>
+        </div>
+        <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
+          <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
+            Uji prioritas 3 saat irigasi fisik sedang ON: masukkan peluang hujan ≥85% di atas, lalu kirim guard. ESP32 mempertahankan prioritas 1 dan 2 bila kebakaran atau tanah kritis masih aktif.
+          </p>
+          <button
+            type="button"
+            onClick={applyRainGuard}
+            disabled={!canApplyRainGuard}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-50 px-4 py-2.5 font-semibold text-amber-950 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100 dark:hover:bg-amber-500/20 sm:w-auto"
+          >
+            <AlertTriangle size={17} aria-hidden="true" />
+            {rainGuardPending ? 'Mengirim guard hujan…' : 'Uji P3 · batalkan irigasi jika hujan ≥85%'}
+          </button>
+          {rainGuardError && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{rainGuardError}</p>}
+          {rainGuardResult && (
+            <p className="text-sm text-amber-900 dark:text-amber-100" role="status" aria-live="polite">
+              {rainGuardResult.message}
+            </p>
+          )}
         </div>
       </div>
 

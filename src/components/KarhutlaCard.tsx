@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Flame, Thermometer, Droplets, AlertTriangle, ShieldCheck, Info, ChevronDown, ChevronUp, Wind } from 'lucide-react';
+import { Flame, Thermometer, Droplets, AlertTriangle, ShieldCheck, Info, ChevronDown, ChevronUp } from 'lucide-react';
 import type { NodeSensorData } from '../hooks/useMultiNodeSensorData';
 import { fwiLevelForScore } from '../lib/fwiCategories';
 import { timeAgo } from '../lib/timeUtils';
@@ -9,14 +9,20 @@ interface KarhutlaCardProps {
   isOnline: boolean;
 }
 
+const FWI_CATEGORY_BANDS = [
+  { range: '0–1', label: 'Rendah', color: 'bg-green-500' },
+  { range: '2–6', label: 'Sedang', color: 'bg-yellow-500' },
+  { range: '7–13', label: 'Tinggi', color: 'bg-orange-500' },
+  { range: '>13', label: 'Sangat Tinggi', color: 'bg-red-500' },
+] as const;
+
 function formatOneDecimal(val: number | null | undefined): string {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return '--';
   return Number(val).toFixed(1);
 }
 
 /**
- * Kalkulasi komponen FWI (Fire Weather Index) menggunakan model Van Wagner 1987
- * yang diadopsi BMKG dalam sistem SPARTAN untuk lahan gambut Indonesia.
+ * Fallback tampilan komponen FWI saat data Gateway belum lengkap.
  * Input: temperature (°C), humidity (%), soil_moisture (%), soil_temp (°C)
  */
 function calculateFwiComponents(
@@ -214,7 +220,7 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
               </h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              Sistem Peringatan Dini FDRS BMKG (Fire Weather Index)
+              Estimasi FWI gambut · kategori acuan BMKG
             </p>
           </div>
         </div>
@@ -239,7 +245,7 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Tingkat Bahaya Karhutla (BMKG):
+              Tingkat Bahaya Karhutla (kategori acuan BMKG):
             </span>
           </div>
           <span className={`inline-flex items-center px-3 py-1 rounded-xl text-xs font-black uppercase border ${currentLevel.badgeBg}`}>
@@ -255,23 +261,22 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
         <div>
           <div className="flex justify-between items-center text-xs mb-1 font-semibold">
             <span className="text-slate-500 dark:text-slate-400">Skor FWI: <strong className={currentLevel.colorClass}>{formatOneDecimal(fwiScore)}</strong></span>
-            <span className="text-slate-500 dark:text-slate-400">Skala BMKG: 0 - 50+</span>
+            <span className="text-slate-500 dark:text-slate-400">Rentang kategori FWI</span>
           </div>
           <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex">
-            {/* Step 1: Rendah (0-8) */}
-            <div className="h-full bg-blue-500" style={{ width: '16%' }} title="Rendah: 0-8" />
-            {/* Step 2: Sedang (9-17) */}
-            <div className="h-full bg-emerald-500" style={{ width: '18%' }} title="Sedang: 9-17" />
-            {/* Step 3: Tinggi (18-32) */}
-            <div className="h-full bg-amber-500" style={{ width: '30%' }} title="Tinggi: 18-32" />
-            {/* Step 4: Sangat Tinggi (>32) */}
-            <div className="h-full bg-rose-500" style={{ width: '36%' }} title="Sangat Tinggi: >32" />
+            {FWI_CATEGORY_BANDS.map((category, index) => (
+              <div
+                key={category.label}
+                className={`h-full flex-1 transition-opacity ${category.color}`}
+                style={{ opacity: scoreLevel === index ? 1 : 0.3 }}
+                title={`FWI ${category.range}: ${category.label}`}
+              />
+            ))}
           </div>
-          <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 mt-1 px-0.5">
-            <span>🔵 0 Rendah</span>
-            <span>🟢 9 Sedang</span>
-            <span>🟡 18 Tinggi</span>
-            <span>🔴 32+ Sangat Tinggi</span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-1 text-[10px] text-slate-600 dark:text-slate-400 mt-1 px-0.5">
+            {FWI_CATEGORY_BANDS.map((category) => (
+              <span key={category.label}>{category.range} {category.label}</span>
+            ))}
           </div>
         </div>
       </div>
@@ -374,7 +379,7 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
         </div>
       </div>
 
-      {/* Accordion Detail 6 Parameter FDRS BMKG */}
+      {/* Accordion Detail 6 Komponen FWI */}
       <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden relative z-10">
         <button
           onClick={() => setShowFdrsDetails(!showFdrsDetails)}
@@ -382,7 +387,7 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
         >
           <span className="flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 text-blue-500" />
-            Detail 6 Komponen Indeks BMKG FDRS
+            Detail 6 Komponen FWI
           </span>
           {showFdrsDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -422,10 +427,9 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
               </div>
             </div>
             <p className="pt-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              * Perhitungan menggunakan model Van Wagner 1987 yang diadopsi resmi oleh BMKG pada sistem SPARTAN. 
-              Khusus lahan gambut, nilai DC (Drought Code) dikoreksi langsung oleh data sensor kelembaban kapasitif 
-              dan probe suhu kedalaman DS18B20. Nilai FFMC/DMC/DC/ISI/BUI dihitung otomatis dari data suhu & 
-              kelembapan apabila tidak dikirim langsung oleh ESP32.
+              * Gateway menghitung estimasi dengan struktur model Van Wagner dan penyesuaian lokal suhu gambut.
+              Koreksi hujan dan seluruh faktor musiman standar belum diterapkan; komponen yang tidak diterima dari Gateway
+              merupakan fallback tampilan, bukan pengukuran resmi BMKG.
             </p>
           </div>
         )}

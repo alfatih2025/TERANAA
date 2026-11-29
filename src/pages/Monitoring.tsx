@@ -100,7 +100,7 @@ export function Monitoring() {
               {activeNode === 0
                 ? 'Monitoring parameter stasiun ESP32 Gateway (pH tanah & debit aliran air irigasi presisi)'
                 : activeNode === 3
-                  ? 'Monitoring khusus sektor lahan gambut & sistem prediksi bahaya karhutla (BMKG FDRS)'
+                  ? 'Monitoring gambut & estimasi FWI dengan kategori acuan BMKG'
                   : 'Monitoring mikroklimat lahan pertanian hidroponik / bedeng'}
             </p>
           </div>
@@ -192,7 +192,7 @@ export function Monitoring() {
           <SensorChart
             data={history}
             type="fwi"
-            title="Tren Indeks Bahaya Api (FWI BMKG)"
+            title="Tren Indeks Bahaya Api (FWI estimasi)"
             color="#f59e0b"
           />
         </div>
@@ -251,7 +251,7 @@ export function Monitoring() {
                         Suhu Gambut (°C)
                       </th>
                       <th className="px-3 sm:px-6 py-3 font-medium text-xs sm:text-sm text-amber-600 dark:text-amber-400">
-                        FWI BMKG
+                        FWI estimasi
                       </th>
                     </>
                   )}

@@ -7,11 +7,20 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  ReferenceLine,
 } from 'recharts';
-import { SensorData } from '../hooks/useSensorData';
+import type { SensorData } from '../hooks/useSensorData';
+import { fwiLevelForScore, fwiLevelLabel } from '../lib/fwiCategories';
+
+type SensorChartData = SensorData & {
+  soil_temp?: number | null;
+  fwi?: number | null;
+  flow_rate?: number | null;
+  total_water?: number | null;
+};
 
 interface SensorChartProps {
-  data: any[];
+  data: SensorChartData[];
   type: 'temperature' | 'humidity' | 'soil_moisture' | 'soil_temp' | 'fwi' | 'ph' | 'flow_rate' | 'total_water';
   title: string;
   color: string;
@@ -22,7 +31,7 @@ const typeConfig: Record<string, { label: string; min: number; max: number }> = 
   humidity: { label: 'Kelembapan Udara (%)', min: 0, max: 100 },
   soil_moisture: { label: 'Kadar Air Tanah (%)', min: 0, max: 100 },
   soil_temp: { label: 'Suhu Kedalaman Tanah (°C)', min: 15, max: 65 },
-  fwi: { label: 'Indeks FWI BMKG (0-50+)', min: 0, max: 50 },
+  fwi: { label: 'Indeks FWI (estimasi)', min: 0, max: 13 },
   ph: { label: 'pH Tanah (0-14)', min: 3, max: 10 },
   flow_rate: { label: 'Debit Air (L/min)', min: 0, max: 10 },
   total_water: { label: 'Volume Air (Liter)', min: 0, max: 50 },
@@ -40,6 +49,13 @@ export function SensorChart({ data, type, title, color }: SensorChartProps) {
   }, [data, type]);
 
   const config = typeConfig[type];
+  const maxFwiScore = chartData.reduce((maximum, item) => {
+    const value = typeof item.value === 'number' ? item.value : Number(item.value);
+    return Number.isFinite(value) ? Math.max(maximum, value) : maximum;
+  }, 0);
+  const yMax = type === 'fwi'
+    ? Math.max(13, Math.ceil(maxFwiScore / 5) * 5)
+    : config.max;
 
   return (
     <div className="glass-card bg-white light-card dark:bg-slate-900/50 rounded-2xl p-6 shadow-sm border border-slate-100 dark:border-slate-800">
@@ -61,12 +77,20 @@ export function SensorChart({ data, type, title, color }: SensorChartProps) {
               axisLine={{ stroke: "currentColor" }} className="text-slate-200 dark:text-slate-800"
             />
             <YAxis
-              domain={[config.min, config.max]}
+              domain={[config.min, yMax]}
               tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
               tickLine={false}
               axisLine={false}
               label={{ value: config.label, angle: -90, position: 'insideLeft', style: { fontSize: 12 } }}
             />
+            {type === 'fwi' && (
+              <ReferenceLine
+                y={13}
+                stroke="#ef4444"
+                strokeDasharray="4 4"
+                label={{ value: '13 · batas Tinggi', position: 'insideTopRight', fill: '#ef4444', fontSize: 10 }}
+              />
+            )}
             <Tooltip
               contentStyle={{
                 backgroundColor: 'var(--bg-secondary)',
@@ -77,10 +101,19 @@ export function SensorChart({ data, type, title, color }: SensorChartProps) {
               labelStyle={{ color: 'var(--text-secondary)', fontSize: 12 }}
               formatter={(value) => {
                 if (typeof value === 'number') {
-                  return [`${value.toFixed(1)}`, config.label];
+                  const category = type === 'fwi'
+                    ? ` · ${fwiLevelLabel(fwiLevelForScore(value))}`
+                    : '';
+                  return [`${value.toFixed(1)}${category}`, config.label];
                 }
                 const parsed = Number(value);
-                return [Number.isFinite(parsed) ? parsed.toFixed(1) : value, config.label];
+                if (Number.isFinite(parsed)) {
+                  const category = type === 'fwi'
+                    ? ` · ${fwiLevelLabel(fwiLevelForScore(parsed))}`
+                    : '';
+                  return [`${parsed.toFixed(1)}${category}`, config.label];
+                }
+                return [value, config.label];
               }}
             />
             <Area

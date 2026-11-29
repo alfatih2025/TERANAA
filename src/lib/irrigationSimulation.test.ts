@@ -110,6 +110,19 @@ test('Karhutla protection takes priority and keeps virtual relay outputs interlo
   });
 });
 
+test('very hot peat soil remains a separate emergency trigger from the FWI category', () => {
+  const result = evaluateIrrigationScenario(scenario({
+    node3Online: true,
+    node3SoilTemp: 50,
+    fireLevelOverride: 0,
+  }));
+
+  assert.equal(result.fire?.level, 0);
+  assert.equal(result.fire?.soilTemperatureOverride, true);
+  assert.equal(result.fire?.trigger, true);
+  assert.equal(result.fertilizer.preWetLiters, 8);
+});
+
 test('fertigation guards block high rain and show the first blocking reason', () => {
   const result = evaluateIrrigationScenario(scenario({
     rainChance: 65,

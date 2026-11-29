@@ -1,5 +1,6 @@
 import { Thermometer, Flame, ShieldAlert, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { NodeSensorData } from '../hooks/useMultiNodeSensorData';
+import { fwiLevelForScore, fwiLevelLabel } from '../lib/fwiCategories';
 import { timeAgo } from '../lib/timeUtils';
 
 interface Node3CardProps {
@@ -19,13 +20,10 @@ function formatTwoDecimal(value: number | null | undefined) {
 export function Node3Card({ data }: Node3CardProps) {
   const soilTemp = data?.soil_temp;
   const fwiScore = data?.fwi;
-  const fwiLevel = data?.fwi_level ?? 0;
-  const fwiStatus = data?.fwi_status ?? (
-    fwiLevel === 4 ? 'DARURAT' :
-    fwiLevel === 3 ? 'SANGAT TINGGI' :
-    fwiLevel === 2 ? 'TINGGI' :
-    fwiLevel === 1 ? 'SEDANG' : 'RENDAH'
-  );
+  const fwiLevel = fwiScore != null
+    ? fwiLevelForScore(fwiScore)
+    : Math.min(Math.max(data?.fwi_level ?? 0, 0), 3);
+  const fwiStatus = fwiLevelLabel(fwiLevel);
 
   // Status visual berdasarkan tingkat bahaya BMKG & suhu tanah
   const isSmoldering = soilTemp !== null && soilTemp !== undefined && soilTemp >= 45.0;
@@ -33,11 +31,10 @@ export function Node3Card({ data }: Node3CardProps) {
 
   // Warna badge status BMKG FDRS
   const badgeColors: Record<number, { bg: string; text: string; border: string; glow: string }> = {
-    0: { bg: 'bg-blue-500/10 dark:bg-blue-500/20', text: 'text-blue-600 dark:text-blue-400', border: 'border-blue-300 dark:border-blue-800', glow: 'bg-blue-500' },
-    1: { bg: 'bg-green-500/10 dark:bg-green-500/20', text: 'text-green-600 dark:text-green-400', border: 'border-green-300 dark:border-green-800', glow: 'bg-green-500' },
-    2: { bg: 'bg-amber-500/10 dark:bg-amber-500/20', text: 'text-amber-600 dark:text-amber-400', border: 'border-amber-300 dark:border-amber-800', glow: 'bg-amber-500' },
-    3: { bg: 'bg-rose-500/10 dark:bg-rose-500/20', text: 'text-rose-600 dark:text-rose-400', border: 'border-rose-300 dark:border-rose-800', glow: 'bg-rose-500' },
-    4: { bg: 'bg-purple-500/15 dark:bg-purple-500/25', text: 'text-purple-600 dark:text-purple-300', border: 'border-purple-300 dark:border-purple-800', glow: 'bg-purple-500' },
+    0: { bg: 'bg-green-500/10 dark:bg-green-500/20', text: 'text-green-700 dark:text-green-400', border: 'border-green-300 dark:border-green-800', glow: 'bg-green-500' },
+    1: { bg: 'bg-yellow-500/10 dark:bg-yellow-500/20', text: 'text-yellow-700 dark:text-yellow-300', border: 'border-yellow-300 dark:border-yellow-800', glow: 'bg-yellow-500' },
+    2: { bg: 'bg-orange-500/10 dark:bg-orange-500/20', text: 'text-orange-700 dark:text-orange-400', border: 'border-orange-300 dark:border-orange-800', glow: 'bg-orange-500' },
+    3: { bg: 'bg-red-500/10 dark:bg-red-500/20', text: 'text-red-700 dark:text-red-400', border: 'border-red-300 dark:border-red-800', glow: 'bg-red-500' },
   };
 
   const currentBadge = badgeColors[fwiLevel] || badgeColors[0];
@@ -106,7 +103,7 @@ export function Node3Card({ data }: Node3CardProps) {
         {/* Fire Weather Index (FWI Score BMKG) */}
         <div className="bg-slate-100 dark:bg-slate-900/50 rounded-2xl p-3 sm:p-4 border border-slate-100 dark:border-slate-800/50">
           <div className="flex items-center gap-2 mb-2">
-            <ShieldAlert className={`w-4 h-4 ${fwiLevel >= 2 ? 'text-rose-500' : 'text-blue-500'}`} />
+            <ShieldAlert className={`w-4 h-4 ${fwiLevel >= 3 ? 'text-red-500' : fwiLevel >= 2 ? 'text-orange-500' : fwiLevel === 1 ? 'text-yellow-600' : 'text-green-600'}`} />
             <span className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400">
               Indeks FWI
             </span>
@@ -118,7 +115,7 @@ export function Node3Card({ data }: Node3CardProps) {
             <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">pts</span>
           </div>
           <div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            {fwiLevel >= 3 ? '🔴 Potensi Ekstrem' : fwiLevel >= 2 ? '🟡 Perlu Pemantauan' : '🔵 Risiko Terkendali'}
+            Kategori BMKG: {fwiStatus}
           </div>
         </div>
       </div>

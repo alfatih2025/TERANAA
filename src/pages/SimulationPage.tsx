@@ -33,6 +33,7 @@ import {
   type IrrigationSimulationResult,
   type SimulationPhase,
 } from '../lib/irrigationSimulation';
+import { fwiLevelLabel } from '../lib/fwiCategories';
 
 type SimulationForm = {
   soil1: string;
@@ -350,7 +351,7 @@ export function SimulationPage() {
     );
     const fireOverride = form.fireLevelOverride.trim() === ''
       ? null
-      : numberValue(form.fireLevelOverride, 'Override level FWI', 0, 4);
+      : numberValue(form.fireLevelOverride, 'Override level FWI', 0, 3);
 
     return {
       node1: {
@@ -955,10 +956,10 @@ export function SimulationPage() {
               <NumberField id="previous-ffmc" label="FFMC sebelumnya" value={form.previousFfmc} onChange={(value) => updateForm('previousFfmc', value)} unit="kode" min={0} max={101} step={0.1} />
               <NumberField id="previous-dmc" label="DMC sebelumnya" value={form.previousDmc} onChange={(value) => updateForm('previousDmc', value)} unit="kode" min={0} max={10000} step={0.1} />
               <NumberField id="previous-dc" label="DC sebelumnya" value={form.previousDc} onChange={(value) => updateForm('previousDc', value)} unit="kode" min={0} max={10000} step={0.1} />
-              <NumberField id="fire-level-override" label="Override level FWI" value={form.fireLevelOverride} onChange={(value) => updateForm('fireLevelOverride', value)} unit="0–4" min={0} max={4} placeholder="Hitung otomatis" />
+              <NumberField id="fire-level-override" label="Override level FWI" value={form.fireLevelOverride} onChange={(value) => updateForm('fireLevelOverride', value)} unit="0–3" min={0} max={3} placeholder="Hitung otomatis" />
             </div>
             <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-              Override hanya mengganti level pemicu, bukan nilai FFMC/DMC/DC/ISI/BUI/FWI yang tetap dihitung dan ditampilkan.
+              Level: 0 Rendah (FWI 0–1), 1 Sedang (2–6), 2 Tinggi (7–13), 3 Sangat Tinggi (&gt;13). Override hanya mengganti level pemicu, bukan nilai indeks yang tetap dihitung dan ditampilkan.
             </p>
           </div>
         </div>
@@ -1316,7 +1317,7 @@ export function SimulationPage() {
                   <dl>
                     <Detail label="FDRS · FFMC / DMC / DC" value={`${formatValue(firmwareSimulationResult.ffmc)} / ${formatValue(firmwareSimulationResult.dmc)} / ${formatValue(firmwareSimulationResult.dc)}`} />
                     <Detail label="FDRS · ISI / BUI / FWI" value={`${formatValue(firmwareSimulationResult.isi)} / ${formatValue(firmwareSimulationResult.bui)} / ${formatValue(firmwareSimulationResult.fwi)}`} />
-                    <Detail label="Level FWI / kondisi pemicu" value={`${formatValue(firmwareSimulationResult.fwiLevel, 0)} / ${firmwareSimulationResult.fireActive ? 'aktif' : 'tidak aktif'}`} />
+                    <Detail label="Level FWI / kondisi pemicu" value={`${fwiLevelLabel(firmwareSimulationResult.fwiLevel ?? 0)} / ${firmwareSimulationResult.fireActive ? 'aktif' : 'tidak aktif'}`} />
                     <Detail label="Histeresis skor aktif" value={firmwareSimulationResult.cycleActive == null ? '—' : firmwareSimulationResult.cycleActive ? 'Aktif' : 'Tidak aktif'} />
                   </dl>
                   <dl>

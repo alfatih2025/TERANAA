@@ -1,3 +1,5 @@
+import { fwiLevelForScore, fwiLevelLabel } from './fwiCategories';
+
 export type SimulationPhase = 'vegetatif' | 'generatif';
 export type SimulationStage =
   | 'IDLE'
@@ -145,8 +147,6 @@ export interface IrrigationSimulationResult {
 const FLOW_PULSES_PER_LITER = 450;
 const MAX_FERTILIZER_LITERS_NORMAL = 2.5;
 const MAX_FERTILIZER_LITERS_PEAT = 3.5;
-const FIRE_LEVEL_LABELS = ['RENDAH', 'SEDANG', 'TINGGI', 'SANGAT TINGGI', 'DARURAT'];
-
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -173,7 +173,7 @@ function validateInput(input: IrrigationSimulationInput) {
   validateRange(input.previousFfmc, 'FFMC sebelumnya', 0, 101);
   validateRange(input.previousDmc, 'DMC sebelumnya', 0, 10_000);
   validateRange(input.previousDc, 'DC sebelumnya', 0, 10_000);
-  validateRange(input.fireLevelOverride, 'Override level FWI', 0, 4);
+  validateRange(input.fireLevelOverride, 'Override level FWI', 0, 3);
   validateRange(input.criticalSoil, 'Ambang tanah kritis', 0, 100);
   validateRange(input.upperSoil, 'Ambang tanah atas', 0, 100);
   validateRange(input.activeScoreThreshold, 'Ambang skor aktif', 0, 100);
@@ -202,7 +202,7 @@ function validateInput(input: IrrigationSimulationInput) {
     throw new Error('Waktu jadwal harus memakai format HH:MM.');
   }
   if (input.fireLevelOverride !== null && !Number.isInteger(input.fireLevelOverride)) {
-    throw new Error('Override level FWI harus bilangan bulat 0 sampai 4.');
+    throw new Error('Override level FWI harus bilangan bulat 0 sampai 3.');
   }
 }
 
@@ -305,14 +305,6 @@ function calculateFwi(isi: number, bui: number) {
   return Math.max(buildup > 1
     ? Math.exp(2.72 * Math.pow(0.434 * Math.log(buildup), 0.647))
     : buildup, 0);
-}
-
-function fireLevelFor(fwi: number, soilTemperature: number | null) {
-  if (soilTemperature !== null && soilTemperature >= 50) return 4;
-  if (fwi > 32) return 3;
-  if (fwi > 17) return 2;
-  if (fwi > 8) return 1;
-  return 0;
 }
 
 function calculateWaterTarget(
@@ -458,7 +450,7 @@ export function evaluateIrrigationScenario(input: IrrigationSimulationInput): Ir
     const isi = calculateIsi(ffmc, input.windKmh);
     const bui = calculateBui(dmc, dc);
     const fwi = calculateFwi(isi, bui);
-    const calculatedLevel = fireLevelFor(fwi, input.node3SoilTemp);
+    const calculatedLevel = fwiLevelForScore(fwi);
     const level = input.fireLevelOverride ?? calculatedLevel;
     fire = {
       ffmc,
@@ -468,7 +460,7 @@ export function evaluateIrrigationScenario(input: IrrigationSimulationInput): Ir
       bui,
       fwi,
       level,
-      levelLabel: FIRE_LEVEL_LABELS[level] ?? FIRE_LEVEL_LABELS[0],
+      levelLabel: fwiLevelLabel(level),
       soilTemperatureOverride: input.node3SoilTemp !== null && input.node3SoilTemp >= 50,
       trigger: (input.node3SoilTemp !== null && input.node3SoilTemp >= 40) || level >= 2,
     };
@@ -561,8 +553,7 @@ export function evaluateIrrigationScenario(input: IrrigationSimulationInput): Ir
     if (input.fireCooldownReady) {
       priority = 'Prioritas 1 · Karhutla gambut';
       const preWetLiters = fire.level === 3 ? 5 : 3;
-      const adjustedPreWet = fire.level >= 4 ||
-        (input.node3SoilTemp !== null && input.node3SoilTemp >= 50)
+      const adjustedPreWet = input.node3SoilTemp !== null && input.node3SoilTemp >= 50
         ? 8
         : preWetLiters;
       const doseLiters = Math.min(input.ph < 4.8 ? 2.5 : 1.5, MAX_FERTILIZER_LITERS_PEAT);

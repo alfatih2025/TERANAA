@@ -178,7 +178,7 @@ export default async function handler(req, res) {
       soil_temp: n3.soil_temp ?? sensorContext?.soil_temp ?? null,
       soil_moisture: n3.soil_moisture ?? (n1.soil_moisture ?? sensorContext?.soil_moisture ?? null),
       fwi: n3.score ?? sensorContext?.fwi ?? null,
-      fwi_status: n3.score != null ? (n3.score >= 32 ? 'SANGAT TINGGI (EKSTREM)' : n3.score >= 18 ? 'TINGGI' : n3.score >= 9 ? 'SEDANG' : 'RENDAH (AMAN)') : 'AMAN',
+      fwi_status: n3.score != null ? (n3.score > 13 ? 'SANGAT TINGGI' : n3.score >= 7 ? 'TINGGI' : n3.score >= 2 ? 'SEDANG' : 'RENDAH') : 'AMAN',
 
       // Gateway
       ph: n0.ph ?? sensorContext?.ph ?? null,
@@ -211,7 +211,7 @@ export default async function handler(req, res) {
         hum: n3.humidity,
         soil_moisture: n3.soil_moisture,
         fwi: n3.score,
-        fwi_status: n3.score != null ? (n3.score >= 32 ? 'SANGAT TINGGI (EKSTREM)' : n3.score >= 18 ? 'TINGGI' : n3.score >= 9 ? 'SEDANG' : 'RENDAH (AMAN)') : 'AMAN',
+        fwi_status: n3.score != null ? (n3.score > 13 ? 'SANGAT TINGGI' : n3.score >= 7 ? 'TINGGI' : n3.score >= 2 ? 'SEDANG' : 'RENDAH') : 'AMAN',
       },
       gateway: {
         status: isGatewayOnline ? 'Online' : 'Belum aktif / hardware belum terpasang (nilai belum tersedia)',

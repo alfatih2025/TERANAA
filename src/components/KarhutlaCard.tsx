@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Flame, Thermometer, Droplets, AlertTriangle, ShieldCheck, Info, ChevronDown, ChevronUp, Wind } from 'lucide-react';
 import type { NodeSensorData } from '../hooks/useMultiNodeSensorData';
+import { fwiLevelForScore } from '../lib/fwiCategories';
 import { timeAgo } from '../lib/timeUtils';
 
 interface KarhutlaCardProps {
@@ -115,7 +116,7 @@ function calculateFwiComponents(
 export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
   const [showFdrsDetails, setShowFdrsDetails] = useState(false);
 
-  // Level BMKG: 0=Rendah, 1=Sedang, 2=Tinggi, 3=Sangat Tinggi, 4=Darurat
+  // FWI levels follow the score bands; level 4 is reserved for the separate peat-temperature warning.
   const soilTemp = data?.soil_temp ?? null;
   const soilMoisture = data?.soil_moisture ?? null;
   const fwiScore = data?.fwi ?? 0;
@@ -134,64 +135,53 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
   const isi = data?.isi ?? derived.isi;
   const bui = data?.bui ?? derived.bui;
 
-  // Tentukan level bahaya BMKG (dengan override darurat jika suhu tanah >= 50°C)
-  let level = data?.fwi_level ?? 0;
-  if (soilTemp !== null && soilTemp >= 50.0) {
-    level = 4;
-  } else if (fwiScore > 32) {
-    level = 3;
-  } else if (fwiScore > 17) {
-    level = 2;
-  } else if (fwiScore > 8) {
-    level = 1;
-  } else {
-    level = 0;
-  }
+  const scoreLevel = fwiLevelForScore(fwiScore);
+  const level = soilTemp !== null && soilTemp >= 50.0 ? 4 : scoreLevel;
 
   // Konfigurasi Level BMKG
   const levelConfig = [
     {
-      label: 'RENDAH (AMAN)',
+      label: 'RENDAH (0–1)',
       statusText: 'Lahan gambut basah. Potensi kebakaran sangat kecil.',
-      colorClass: 'text-blue-600 dark:text-blue-400',
-      badgeBg: 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200 border-blue-300 dark:border-blue-700',
-      glowBg: 'bg-blue-500',
-      progressColor: 'bg-blue-500',
+      colorClass: 'text-green-700 dark:text-green-400',
+      badgeBg: 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200 border-green-300 dark:border-green-700',
+      glowBg: 'bg-green-500',
+      progressColor: 'bg-green-500',
       recommendation: 'Kondisi gambut aman dan lembap. Pertahankan tata kelola air dan sekat kanal alami.',
       severity: 'safe',
     },
     {
-      label: 'SEDANG (WASPADA)',
+      label: 'SEDANG (2–6)',
       statusText: 'Api dapat tersulut namun penyebaran masih lambat.',
-      colorClass: 'text-emerald-600 dark:text-emerald-400',
-      badgeBg: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700',
-      glowBg: 'bg-emerald-500',
-      progressColor: 'bg-emerald-500',
+      colorClass: 'text-yellow-700 dark:text-yellow-300',
+      badgeBg: 'bg-yellow-100 text-yellow-900 dark:bg-yellow-900/60 dark:text-yellow-200 border-yellow-300 dark:border-yellow-700',
+      glowBg: 'bg-yellow-500',
+      progressColor: 'bg-yellow-500',
       recommendation: 'Lakukan pemantauan berkala pada lapisan serasah permukaan dan hindari aktivitas pembakaran lahan.',
       severity: 'moderate',
     },
     {
-      label: 'TINGGI (SIAGA)',
+      label: 'TINGGI (7–13)',
       statusText: 'Lahan gambut mengering. Api mudah tersulut dan menyebar.',
-      colorClass: 'text-amber-600 dark:text-amber-400',
-      badgeBg: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200 border-amber-300 dark:border-amber-700',
-      glowBg: 'bg-amber-500',
-      progressColor: 'bg-amber-500',
+      colorClass: 'text-orange-700 dark:text-orange-400',
+      badgeBg: 'bg-orange-100 text-orange-900 dark:bg-orange-950/60 dark:text-orange-200 border-orange-300 dark:border-orange-700',
+      glowBg: 'bg-orange-500',
+      progressColor: 'bg-orange-500',
       recommendation: 'Siaga karhutla! Lakukan pembasahan berkala (rewetting) dan siagakan pompa air serta sekat kanal.',
       severity: 'warning',
     },
     {
-      label: 'SANGAT TINGGI (BAHAYA EKSTREM)',
+      label: 'SANGAT TINGGI (>13)',
       statusText: 'Kondisi sangat kering! Api menyebar cepat dan sangat sulit dipadamkan.',
-      colorClass: 'text-rose-600 dark:text-rose-400',
-      badgeBg: 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-200 border-rose-300 dark:border-rose-700',
-      glowBg: 'bg-rose-500',
-      progressColor: 'bg-rose-500',
+      colorClass: 'text-red-700 dark:text-red-400',
+      badgeBg: 'bg-red-100 text-red-900 dark:bg-red-950/60 dark:text-red-200 border-red-300 dark:border-red-700',
+      glowBg: 'bg-red-500',
+      progressColor: 'bg-red-500',
       recommendation: 'PERINGATAN DARURAT: Aktifkan pompa pembasahan gambut intensif dan larang mutlak aktivitas api di sekitar lahan!',
       severity: 'danger',
     },
     {
-      label: 'DARURAT (BARA BAWAH TANAH)',
+      label: 'DARURAT (SUHU GAMBUT ≥50°C)',
       statusText: 'Suhu tanah kedalaman ≥ 50°C! Terdeteksi indikasi api/bara gambut aktif (smoldering fire).',
       colorClass: 'text-fuchsia-600 dark:text-fuchsia-400',
       badgeBg: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/60 dark:text-fuchsia-200 border-fuchsia-400 dark:border-fuchsia-600 animate-pulse',
@@ -214,8 +204,8 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
       {/* Header Card */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 relative z-10">
         <div className="flex items-center gap-3">
-          <div className={`p-2.5 rounded-2xl ${level >= 2 ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400' : 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'}`}>
-            <Flame className={`w-6 h-6 ${level >= 3 ? 'animate-bounce text-rose-500' : ''}`} />
+          <div className={`p-2.5 rounded-2xl ${level >= 3 ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400' : level === 2 ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-400' : level === 1 ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-300' : 'bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-400'}`}>
+            <Flame className={`w-6 h-6 ${level >= 3 ? 'animate-bounce text-red-500' : ''}`} />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -366,9 +356,11 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
       {/* Rekomendasi Tindakan / Pencegahan */}
       <div className={`p-3.5 rounded-2xl border mb-4 relative z-10 flex items-start gap-3 ${
         level >= 3
-          ? 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-200'
+          ? 'bg-red-50 border-red-200 text-red-900 dark:bg-red-950/30 dark:border-red-900 dark:text-red-200'
           : level === 2
-          ? 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-900 dark:text-amber-200'
+          ? 'bg-orange-50 border-orange-200 text-orange-900 dark:bg-orange-950/30 dark:border-orange-900 dark:text-orange-200'
+          : level === 1
+          ? 'bg-yellow-50 border-yellow-200 text-yellow-900 dark:bg-yellow-950/30 dark:border-yellow-900 dark:text-yellow-200'
           : 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-200'
       }`}>
         {level >= 2 ? (

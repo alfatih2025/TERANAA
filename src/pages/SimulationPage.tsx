@@ -23,6 +23,7 @@ import {
   evaluateSimulationOnEsp32,
   sendDummyNodeDataToEsp32,
   sendDummyWeatherDataToEsp32,
+  startSimulationModeOnEsp32,
   stopAutomaticSimulationOnEsp32,
 } from '../services/mqtt';
 import type { MqttSimulationProgressSnapshot, MqttSimulationSnapshot } from '../services/mqtt';
@@ -301,6 +302,10 @@ export function SimulationPage() {
   const [physicalExecutionConfirmed, setPhysicalExecutionConfirmed] = useState(false);
   const [physicalStopPending, setPhysicalStopPending] = useState(false);
   const [physicalStopError, setPhysicalStopError] = useState<string | null>(null);
+  const [simulationModeActive, setSimulationModeActive] = useState(false);
+  const [simulationModePending, setSimulationModePending] = useState(false);
+  const [simulationModeConfirmed, setSimulationModeConfirmed] = useState(false);
+  const [simulationModeError, setSimulationModeError] = useState<string | null>(null);
   const [rainGuardPending, setRainGuardPending] = useState(false);
   const [rainGuardResult, setRainGuardResult] = useState<MqttSimulationSnapshot | null>(null);
   const [rainGuardError, setRainGuardError] = useState<string | null>(null);
@@ -451,10 +456,23 @@ export function SimulationPage() {
 
   const hardwareStatusFresh = espOnline &&
     actuatorSnapshot?.updatedAt != null;
+  const simulationModeRunning = simulationModeActive ||
+    simulationSnapshot?.simulationModeActive === true;
   const realFlowRate = actuatorSnapshot?.flowRate ?? null;
   const hardwareActuatorsIdle = actuatorSnapshot?.irigasi === false &&
     actuatorSnapshot.fertigasi === false &&
     actuatorSnapshot.pompa === false;
+  const canStartSimulationMode = mqttConnected &&
+    espOnline &&
+    hardwareStatusFresh &&
+    hardwareActuatorsIdle &&
+    !simulationModeRunning &&
+    simulationModeConfirmed &&
+    !simulationModePending;
+  const canStopSimulationMode = mqttConnected &&
+    espOnline &&
+    simulationModeRunning &&
+    !simulationModePending;
   const previewRequestsPhysicalAction = firmwarePreviewResult?.pumpPredicted === true &&
     firmwarePreviewResult.stage !== 'JADWAL';
   const canExecutePhysicalSimulation = mqttConnected &&
@@ -555,6 +573,38 @@ export function SimulationPage() {
       setPhysicalStopError(cause instanceof Error ? cause.message : 'Perintah berhenti tidak dapat dikirim.');
     } finally {
       setPhysicalStopPending(false);
+    }
+  };
+  const startSimulationMode = async () => {
+    if (!canStartSimulationMode) return;
+    setSimulationModeError(null);
+    setSimulationModePending(true);
+    try {
+      await startSimulationModeOnEsp32(createSimulationRequestId(), makeInput());
+      setSimulationModeActive(true);
+      setSimulationModeConfirmed(false);
+    } catch (cause) {
+      setSimulationModeError(cause instanceof Error
+        ? cause.message
+        : 'Mode simulasi tidak dapat dimulai.');
+    } finally {
+      setSimulationModePending(false);
+    }
+  };
+  const stopSimulationMode = async () => {
+    if (!canStopSimulationMode) return;
+    setSimulationModeError(null);
+    setSimulationModePending(true);
+    try {
+      await stopAutomaticSimulationOnEsp32(createSimulationRequestId());
+      setSimulationModeActive(false);
+      setSimulationModeConfirmed(false);
+    } catch (cause) {
+      setSimulationModeError(cause instanceof Error
+        ? cause.message
+        : 'Mode simulasi tidak dapat dihentikan.');
+    } finally {
+      setSimulationModePending(false);
     }
   };
   const applyRainGuard = async () => {
@@ -744,9 +794,11 @@ export function SimulationPage() {
                 {' '}Ambang atas ESP32 {formatValue(dummyNodeUpdateResult.dummySoilUpperThreshold)}%.
                 {dummyNodeUpdateResult.dummySoilCutoff
                   ? ' Semua relay irigasi/fertigasi dan pompa telah dimatikan.'
-                  : dummyNodeUpdateResult.dummySoilAboveUpper
+                  : simulationModeRunning
+                    ? ' Nilai memperbarui input simulasi aktif dan dapat memicu aktuator fisik sesuai prioritas.'
+                    : dummyNodeUpdateResult.dummySoilAboveUpper
                     ? ' Soil sudah mencapai ambang, tetapi tidak ada irigasi aktif untuk dihentikan.'
-                    : ' Relay tidak diubah.'}
+                    : ' Di luar mode simulasi, nilai hanya untuk pratinjau dan relay tidak diubah.'}
               </p>
             </>
           ) : !mqttConnected ? (
@@ -777,7 +829,7 @@ export function SimulationPage() {
         </div>
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
-            Mengirim nilai dummy ke layar TFT/web saja; tidak mengubah sensor cuaca atau relay. Untuk uji cutoff hujan saat pompa ON, gunakan tombol Uji P3 di bawah.
+            Saat mode simulasi aktif, nilai memperbarui input evaluator otomatis; di luar mode simulasi, nilai hanya untuk pratinjau TFT/web.
           </p>
           <button
             type="button"
@@ -796,7 +848,7 @@ export function SimulationPage() {
         )}
         {dummyWeatherUpdateResult?.dummyWeatherUpdate && (
           <p className="mt-3 rounded-xl border border-blue-300 bg-blue-50 p-3 text-sm leading-6 text-blue-950 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100" role="status" aria-live="polite">
-            ESP32 mengonfirmasi: hujan {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.rainChance)}%, pH {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.ph)}, fase {dummyWeatherUpdateResult.dummyWeatherUpdate.phase}. Nilai tampil di TFT; relay tidak diubah. Untuk Prioritas 3, kirim peluang hujan ≥85% lalu tekan Uji P3.
+            ESP32 mengonfirmasi: hujan {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.rainChance)}%, pH {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.ph)}, fase {dummyWeatherUpdateResult.dummyWeatherUpdate.phase}. {simulationModeRunning ? 'Input simulasi aktif diperbarui dan dapat memicu aktuator fisik.' : 'Nilai hanya tampil untuk pratinjau; relay tidak diubah.'} Peluang hujan BMKG produksi tetap dikirim terpisah dari status mode simulasi.
           </p>
         )}
         {(!mqttConnected || !espOnline) && (
@@ -963,6 +1015,81 @@ export function SimulationPage() {
           )}
         </div>
       </div>
+
+      <SectionCard
+        title="Mode simulasi otomatis"
+        description="Gunakan input dummy untuk menguji prioritas otomatis dan siklus aktuator nyata. Di luar mode ini, evaluator tetap memakai sensor produksi."
+        icon={<FlaskConical size={19} />}
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+            Saat dimulai, input pada formulir ini menjadi sumber evaluasi otomatis sementara. Contoh prioritas 1: aktifkan Node 3 dummy
+            dan set suhu tanah gambut ≥40°C atau FWI level ≥2. Jika prioritas terpenuhi, relay fisik dapat menyala; flowmeter dan pengaman
+            tetap bekerja. STOP mematikan relay dan mengembalikan evaluator ke sensor nyata. Peluang hujan BMKG produksi tetap diterima
+            terpisah, baik mode simulasi ON maupun OFF.
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <MetricCard
+              label="Status mode simulasi"
+              value={simulationModeRunning ? 'AKTIF' : 'NONAKTIF'}
+              detail={simulationModeRunning
+                ? 'Evaluator memakai input dummy yang dikirim saat mulai.'
+                : 'Evaluator otomatis memakai sensor produksi.'}
+            />
+            <MetricCard
+              label="Mode produksi"
+              value={actuatorSnapshot?.mode === 'auto' ? 'OTOMATIS' : actuatorSnapshot?.mode === 'manual' ? 'MANUAL' : '—'}
+              detail="Mode simulasi terpisah dari mode produksi."
+            />
+          </div>
+          <CheckField
+            checked={simulationModeConfirmed}
+            label="Saya memastikan pompa, sumber air, katup, dan area siram aman untuk uji fisik."
+            description="Mode simulasi dapat mengaktifkan relay sungguhan sesuai input dan prioritas."
+            onChange={setSimulationModeConfirmed}
+          />
+          {simulationModeError && (
+            <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200" role="alert">
+              {simulationModeError}
+            </p>
+          )}
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => void startSimulationMode()}
+              disabled={!canStartSimulationMode}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 font-semibold text-white transition-colors hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Play size={17} aria-hidden="true" />
+              {simulationModePending && !simulationModeRunning ? 'Menyiapkan simulasi…' : 'Mulai mode simulasi'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void stopSimulationMode()}
+              disabled={!canStopSimulationMode}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 font-semibold text-red-800 transition-colors hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200 dark:hover:bg-red-500/20"
+            >
+              <AlertTriangle size={17} aria-hidden="true" />
+              {simulationModePending && simulationModeRunning ? 'Menghentikan…' : 'Stop simulasi & matikan relay'}
+            </button>
+          </div>
+          <p className="text-sm text-slate-600 dark:text-slate-300" role="status" aria-live="polite">
+            {!mqttConnected
+              ? 'Hubungkan MQTT untuk mengendalikan ESP32.'
+              : !espOnline
+                ? 'Gateway ESP32 belum online.'
+                : simulationModeRunning
+                  ? 'Mode simulasi aktif; evaluator membaca input dummy. Tekan STOP setelah pengujian selesai.'
+                  : !hardwareStatusFresh
+                    ? 'Menunggu status aktuator terbaru dari ESP32.'
+                    : !hardwareActuatorsIdle
+                      ? 'Pastikan semua relay dan pompa OFF sebelum memulai mode simulasi.'
+                      : !simulationModeConfirmed
+                        ? 'Centang konfirmasi keselamatan untuk memulai simulasi fisik.'
+                        : 'Siap memulai evaluasi otomatis dengan input yang sedang ditampilkan pada formulir.'}
+          </p>
+        </div>
+      </SectionCard>
 
       <SectionCard
         title="Eksekusi sistem otomatis fisik"

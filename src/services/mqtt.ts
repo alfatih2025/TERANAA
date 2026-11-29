@@ -171,8 +171,9 @@ export interface MqttIrrigationFlowTestSnapshot {
 
 export interface MqttSimulationSnapshot {
   requestId: string;
-  state: 'queued' | 'evaluated' | 'rejected' | 'stopped';
+  state: 'queued' | 'started' | 'evaluated' | 'rejected' | 'stopped';
   message: string;
+  simulationModeActive: boolean | null;
   executionState: 'preview' | 'started' | 'no_action' | 'blocked_schedule' | 'stopped' | null;
   actuatorStarted: boolean | null;
   priority: string | null;
@@ -1330,7 +1331,7 @@ function updateFromTopic(topic: string, payload: string) {
     if (
       typeof requestId !== 'string' ||
       requestId.length === 0 ||
-      (state !== 'queued' && state !== 'evaluated' && state !== 'rejected' && state !== 'stopped') ||
+      (state !== 'queued' && state !== 'started' && state !== 'evaluated' && state !== 'rejected' && state !== 'stopped') ||
       typeof parsed?.message !== 'string'
     ) {
       console.warn('[MQTT] Status simulasi ESP32 tidak valid:', payload);
@@ -1345,6 +1346,7 @@ function updateFromTopic(topic: string, payload: string) {
       requestId,
       state,
       message: parsed.message,
+      simulationModeActive: readBoolean('simulation_mode_active'),
       executionState: parsed.execution_state === 'preview' ||
         parsed.execution_state === 'started' ||
         parsed.execution_state === 'no_action' ||
@@ -2065,6 +2067,37 @@ export async function stopIrrigationFlowTest(requestId: string): Promise<MqttIrr
 
 export function createSimulationRequestId() {
   return `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export async function startSimulationModeOnEsp32(
+  requestId: string,
+  input: IrrigationSimulationInput,
+): Promise<MqttSimulationSnapshot> {
+  if (!requestId || requestId.length > 40) {
+    throw new Error('ID simulasi tidak valid.');
+  }
+
+  await publishMqttWithAck(
+    TOPIC_SIMULATION_COMMAND,
+    JSON.stringify({ action: 'MODE_START', request_id: requestId, input }),
+    TOPIC_SIMULATION_STATUS,
+    (_topic, message) => {
+      const parsed = parseMqttJsonPayload(message);
+      return parsed?.request_id === requestId &&
+        (parsed.state === 'started' || parsed.state === 'rejected');
+    },
+    20_000,
+    { retain: false, qos: 1 },
+  );
+
+  const response = snapshot.simulationSnapshot;
+  if (!response || response.requestId !== requestId) {
+    throw new Error('ESP32 tidak mengirim konfirmasi mode simulasi.');
+  }
+  if (response.state !== 'started' || response.simulationModeActive !== true) {
+    throw new Error(response.message || 'ESP32 menolak mode simulasi.');
+  }
+  return response;
 }
 
 export async function evaluateSimulationOnEsp32(

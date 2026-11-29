@@ -1,4 +1,5 @@
 import { fwiLevelForScore, fwiLevelLabel } from './fwiCategories';
+import { calculateFireWeatherIndex } from './fireWeatherIndex';
 
 export type SimulationPhase = 'vegetatif' | 'generatif';
 export type SimulationStage =
@@ -29,6 +30,7 @@ export interface IrrigationSimulationInput {
   node3AmbientTemp: number | null;
   node3AmbientRh: number | null;
   windKmh: number;
+  rainfall24hMm: number;
   previousFfmc: number;
   previousDmc: number;
   previousDc: number;
@@ -170,6 +172,7 @@ function validateInput(input: IrrigationSimulationInput) {
   validateRange(input.node3AmbientTemp, 'Suhu udara Node 3', -40, 80);
   validateRange(input.node3AmbientRh, 'RH Node 3', 0, 100);
   validateRange(input.windKmh, 'Kecepatan angin', 0, 150);
+  validateRange(input.rainfall24hMm, 'Curah hujan 24 jam', 0, 500);
   validateRange(input.previousFfmc, 'FFMC sebelumnya', 0, 101);
   validateRange(input.previousDmc, 'DMC sebelumnya', 0, 10_000);
   validateRange(input.previousDc, 'DC sebelumnya', 0, 10_000);
@@ -230,81 +233,6 @@ function averageValid(values: Array<number | null>, fallback: number) {
 function calculateVpd(temperature: number, humidity: number) {
   const saturationVaporPressure = 0.6108 * Math.exp((17.27 * temperature) / (temperature + 237.3));
   return clamp(saturationVaporPressure * (1 - humidity / 100), 0.4, 2.0);
-}
-
-function calculateFfmc(temperature: number, humidity: number, previousFfmc: number) {
-  const moisture = 147.2 * (101 - previousFfmc) / (59.5 + previousFfmc);
-  const dryEquilibrium =
-    0.942 * Math.pow(humidity, 0.679) +
-    11 * Math.exp((humidity - 100) / 10) +
-    0.18 * (21.1 - temperature) * (1 - Math.exp(-0.115 * humidity));
-  const wetEquilibrium =
-    0.618 * Math.pow(humidity, 0.753) +
-    10 * Math.exp((humidity - 100) / 10) +
-    0.18 * (21.1 - temperature) * (1 - Math.exp(-0.115 * humidity));
-  let newMoisture = moisture;
-
-  if (moisture > dryEquilibrium) {
-    const drying = (0.424 * (1 - Math.pow(humidity / 100, 1.7)) +
-      0.0694 * (1 - Math.pow(humidity / 100, 8))) * 0.581 * Math.exp(0.0365 * temperature);
-    newMoisture = dryEquilibrium + (moisture - dryEquilibrium) * Math.pow(10, -drying);
-  } else if (moisture < wetEquilibrium) {
-    const wetting = (0.424 * (1 - Math.pow((100 - humidity) / 100, 1.7)) +
-      0.0694 * (1 - Math.pow((100 - humidity) / 100, 8))) * 0.581 * Math.exp(0.0365 * temperature);
-    newMoisture = wetEquilibrium - (wetEquilibrium - moisture) * Math.pow(10, -wetting);
-  }
-
-  return clamp(59.5 * (250 - newMoisture) / (147.2 + newMoisture), 0, 101);
-}
-
-function calculateDmc(temperature: number, humidity: number, previousDmc: number) {
-  let drying = 0;
-  if (temperature >= -1.1) {
-    const factor = 1.894 * (temperature + 1.1) * (100 - humidity) * 0.0001;
-    drying = 1.1 * factor * 24;
-  }
-  return Math.max(previousDmc + drying, 0);
-}
-
-function calculateDc(temperature: number, soilTemperature: number | null, previousDc: number) {
-  let drying = 0;
-  if (temperature >= -2.8) {
-    drying = (0.36 * (temperature + 2.8) + 9) / 2;
-  }
-  let dc = previousDc + 0.5 * drying;
-  if (soilTemperature !== null) {
-    if (soilTemperature >= 35) dc += 10;
-    if (soilTemperature >= 40) dc += 25;
-    if (soilTemperature >= 45) dc += 45;
-  }
-  return Math.max(dc, 0);
-}
-
-function calculateIsi(ffmc: number, windKmh: number) {
-  const windFactor = Math.exp(0.05039 * windKmh);
-  const moisture = 147.2 * (101 - ffmc) / (59.5 + ffmc);
-  const fineFuelFactor = 91.9 * Math.exp(-0.1386 * moisture) *
-    (1 + Math.pow(moisture, 5.31) / 49_300_000);
-  return Math.max(0.208 * windFactor * fineFuelFactor, 0);
-}
-
-function calculateBui(dmc: number, dc: number) {
-  if (dmc === 0 && dc === 0) return 0;
-  const bui = dmc <= 0.4 * dc
-    ? 0.8 * dmc * dc / (dmc + 0.4 * dc)
-    : dmc - (1 - 0.8 * dc / (dmc + 0.4 * dc)) *
-      (0.92 + Math.pow(0.0114 * dmc, 1.7));
-  return Math.max(bui, 0);
-}
-
-function calculateFwi(isi: number, bui: number) {
-  const droughtFactor = bui <= 80
-    ? 0.626 * Math.pow(bui, 0.809) + 2
-    : 1000 / (25 + 108.64 * Math.exp(-0.023 * bui));
-  const buildup = 0.1 * isi * droughtFactor;
-  return Math.max(buildup > 1
-    ? Math.exp(2.72 * Math.pow(0.434 * Math.log(buildup), 0.647))
-    : buildup, 0);
 }
 
 function calculateWaterTarget(
@@ -444,12 +372,17 @@ export function evaluateIrrigationScenario(input: IrrigationSimulationInput): Ir
   if (input.node3Online) {
     const ambientTemperature = input.node3AmbientTemp ?? averageTemperature;
     const ambientRh = input.node3AmbientRh ?? averageHumidity;
-    const ffmc = calculateFfmc(ambientTemperature, ambientRh, input.previousFfmc);
-    const dmc = calculateDmc(ambientTemperature, ambientRh, input.previousDmc);
-    const dc = calculateDc(ambientTemperature, input.node3SoilTemp, input.previousDc);
-    const isi = calculateIsi(ffmc, input.windKmh);
-    const bui = calculateBui(dmc, dc);
-    const fwi = calculateFwi(isi, bui);
+    const components = calculateFireWeatherIndex({
+      temperature: ambientTemperature,
+      humidity: ambientRh,
+      windKmh: input.windKmh,
+      rainfall24hMm: input.rainfall24hMm,
+      previousFfmc: input.previousFfmc,
+      previousDmc: input.previousDmc,
+      previousDc: input.previousDc,
+      month: input.month,
+    });
+    const { ffmc, dmc, dc, isi, bui, fwi } = components;
     const calculatedLevel = fwiLevelForScore(fwi);
     const level = input.fireLevelOverride ?? calculatedLevel;
     fire = {

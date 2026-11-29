@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Flame, Thermometer, Droplets, AlertTriangle, ShieldCheck, Info, ChevronDown, ChevronUp } from 'lucide-react';
 import type { NodeSensorData } from '../hooks/useMultiNodeSensorData';
 import { fwiLevelForScore } from '../lib/fwiCategories';
+import { calculateFireWeatherIndex } from '../lib/fireWeatherIndex';
 import { timeAgo } from '../lib/timeUtils';
 
 interface KarhutlaCardProps {
@@ -21,101 +22,25 @@ function formatOneDecimal(val: number | null | undefined): string {
   return Number(val).toFixed(1);
 }
 
-/**
- * Fallback tampilan komponen FWI saat data Gateway belum lengkap.
- * Input: temperature (°C), humidity (%), soil_moisture (%), soil_temp (°C)
- */
-function calculateFwiComponents(
-  temp: number | null,
-  rh: number | null,
-  soilMoisture: number | null,
-  soilTemp: number | null
-) {
-  // Nilai default jika sensor tidak tersedia
-  const T = temp ?? 28;       // suhu udara (°C)
-  const H = rh ?? 70;         // kelembapan relatif (%)
-  const SM = soilMoisture ?? 50; // kadar air tanah (%)
-  const ST = soilTemp ?? 28;  // suhu tanah (°C)
-
-  // ═══════════════════════════════════════════════════════════
-  // FFMC (Fine Fuel Moisture Code) — Kekeringan Serasah Halus
-  // Skala 0-101. Tinggi = kering = mudah terbakar.
-  // Rumus: berbasis kelembapan dan suhu udara.
-  // ═══════════════════════════════════════════════════════════
-  const mo = 147.2 * (101 - 85) / (59.5 + 85); // initial moisture (asumsi FFMC0=85)
-  const rf = 0; // asumsi tidak ada hujan (data hujan tidak tersedia)
-  let m = mo;
-  if (rf > 0.5) {
-    const mr = mo + 42.5 * rf * Math.exp(-100 / (251 - mo)) * (1 - Math.exp(-6.93 / rf));
-    m = Math.min(mr, 250);
-  }
-  const Ed = 0.942 * Math.pow(H, 0.679) + 11 * Math.exp((H - 100) / 10) + 0.18 * (21.1 - T) * (1 - Math.exp(-0.115 * H));
-  const Ew = 0.618 * Math.pow(H, 0.753) + 10 * Math.exp((H - 100) / 10) + 0.18 * (21.1 - T) * (1 - Math.exp(-0.115 * H));
-  let mf: number;
-  if (m > Ed) {
-    const ko = 0.424 * (1 - Math.pow(H / 100, 1.7)) + 0.0694 * Math.sqrt(0) * (1 - Math.pow(H / 100, 8));
-    const kd = ko * 0.581 * Math.exp(0.0365 * T);
-    mf = Ed + (m - Ed) * Math.pow(10, -kd);
-  } else if (m < Ew) {
-    const kl = 0.424 * (1 - Math.pow((100 - H) / 100, 1.7)) + 0.0694 * Math.sqrt(0) * (1 - Math.pow((100 - H) / 100, 8));
-    const kw = kl * 0.581 * Math.exp(0.0365 * T);
-    mf = Ew - (Ew - m) * Math.pow(10, -kw);
-  } else {
-    mf = m;
-  }
-  const ffmc = Math.max(0, Math.min(101, 59.5 * (250 - mf) / (147.2 + mf)));
-
-  // ═══════════════════════════════════════════════════════════
-  // DMC (Duff Moisture Code) — Kadar Air Lapisan Gambut Atas
-  // Skala 0-∞ (kritis >20). Tinggi = kering = kritis gambut.
-  // ═══════════════════════════════════════════════════════════
-  const Le = [6.4, 5.0, 3.0, 1.1, 0.4, 0.1, 0, 0.3, 0.9, 1.9, 3.5, 5.3][new Date().getMonth()];
-  const K = 1.894 * (T + 1.1) * (100 - H) * Le * 1e-6;
-  const DMC0 = 6; // initial DMC (nilai referensi)
-  // Koreksi DMC dengan soil_moisture: gambut lembap menurunkan DMC
-  const soilMoistureFactor = Math.max(0, Math.min(1, SM / 100));
-  const dmc = Math.max(0, (DMC0 + 100 * K) * (1 - soilMoistureFactor * 0.5));
-
-  // ═══════════════════════════════════════════════════════════
-  // DC (Drought Code) — Kekeringan Lapisan Dalam Gambut
-  // Skala 0-800+. Kritis jika >300. LANGSUNG dikoreksi suhu tanah.
-  // ═══════════════════════════════════════════════════════════
-  const Lf = [-1.6, -1.6, -1.6, 0.9, 3.8, 5.8, 6.4, 5.0, 2.4, 0.4, -1.6, -1.6][new Date().getMonth()];
-  const V = 0.36 * (T + 2.8) + Lf;
-  const DC0 = 15; // initial DC
-  // Koreksi DC dengan suhu tanah: tanah panas berarti gambut lebih kering dalam
-  const soilTempBonus = Math.max(0, (ST - 25) * 5); // setiap 1°C di atas 25°C = +5 DC
-  const soilDryFactor = Math.max(0, (100 - SM) / 100);
-  const dc = Math.min(800, Math.max(0, DC0 + 0.5 * Math.max(0, V) + soilTempBonus + soilDryFactor * 50));
-
-  // ═══════════════════════════════════════════════════════════
-  // ISI (Initial Spread Index) — Laju Penyebaran Api Awal
-  // Berbasis FFMC dan kecepatan angin (asumsi angin 10 km/h untuk daerah gambut)
-  // ═══════════════════════════════════════════════════════════
-  const W = 10; // kecepatan angin default (km/h) — data angin tidak tersedia
-  const fW = Math.exp(0.05039 * W);
-  const fm = 147.2 * (101 - ffmc) / (59.5 + ffmc);
-  const fF = 91.9 * Math.exp(-0.1386 * fm) * (1 + Math.pow(fm, 5.31) / (4.93e7));
-  const isi = Math.max(0, 0.208 * fW * fF);
-
-  // ═══════════════════════════════════════════════════════════
-  // BUI (Build-up Index) — Akumulasi Total Bahan Bakar Kering
-  // Kombinasi DMC dan DC.
-  // ═══════════════════════════════════════════════════════════
-  let bui: number;
-  if (dmc <= 0.4 * dc) {
-    bui = 0.8 * dmc * dc / (dmc + 0.4 * dc);
-  } else {
-    bui = dmc - (1 - 0.8 * dc / (dmc + 0.4 * dc)) * (0.92 + Math.pow(0.0114 * dmc, 1.7));
-  }
-  bui = Math.max(0, bui);
+function calculateFwiComponents(temp: number | null, rh: number | null, data: NodeSensorData | null) {
+  const components = calculateFireWeatherIndex({
+    temperature: temp ?? 28,
+    humidity: rh ?? 70,
+    windKmh: 0,
+    rainfall24hMm: data?.rainfall_24h_mm ?? 0,
+    previousFfmc: 85,
+    previousDmc: 6,
+    previousDc: 15,
+    month: new Date().getMonth() + 1,
+  });
 
   return {
-    ffmc: Math.round(ffmc * 10) / 10,
-    dmc: Math.round(dmc * 10) / 10,
-    dc: Math.round(dc * 10) / 10,
-    isi: Math.round(isi * 10) / 10,
-    bui: Math.round(bui * 10) / 10,
+    ffmc: Math.round(components.ffmc * 10) / 10,
+    dmc: Math.round(components.dmc * 10) / 10,
+    dc: Math.round(components.dc * 10) / 10,
+    isi: Math.round(components.isi * 10) / 10,
+    bui: Math.round(components.bui * 10) / 10,
+    fwi: Math.round(components.fwi * 10) / 10,
   };
 }
 
@@ -125,21 +50,24 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
   // FWI levels follow the score bands; level 4 is reserved for the separate peat-temperature warning.
   const soilTemp = data?.soil_temp ?? null;
   const soilMoisture = data?.soil_moisture ?? null;
-  const fwiScore = data?.fwi ?? 0;
 
-  // Hitung komponen FWI secara client-side jika data dari sensor tidak lengkap
   const derived = calculateFwiComponents(
     data?.temperature ?? null,
     data?.humidity ?? null,
-    soilMoisture,
-    soilTemp
+    data,
   );
 
+  const fwiScore = data?.fwi ?? derived.fwi;
   const ffmc = data?.ffmc ?? derived.ffmc;
   const dmc = data?.dmc ?? derived.dmc;
   const dc = data?.dc ?? derived.dc;
   const isi = data?.isi ?? derived.isi;
   const bui = data?.bui ?? derived.bui;
+  const rainfallContext = data?.rainfall_assumed === true
+    ? 'Diasumsikan 0 mm (belum ada data pengukuran hujan).'
+    : data?.rainfall_24h_mm != null
+      ? `${formatOneDecimal(data.rainfall_24h_mm)} mm terukur`
+      : 'Belum tersedia.';
 
   const scoreLevel = fwiLevelForScore(fwiScore);
   const level = soilTemp !== null && soilTemp >= 50.0 ? 4 : scoreLevel;
@@ -256,6 +184,14 @@ export function KarhutlaCard({ data, isOnline }: KarhutlaCardProps) {
         <p className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 mb-3">
           {currentLevel.statusText}
         </p>
+        <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
+          Curah hujan 24 jam yang dipakai FWI: {rainfallContext}
+        </p>
+        {data?.fwi == null && (
+          <p className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+            Skor ini estimasi web dengan kode awal FFMC 85, DMC 6, DC 15 dan angin 0 km/jam karena skor Gateway belum tersedia.
+          </p>
+        )}
 
         {/* FWI Score Bar */}
         <div>

@@ -20,9 +20,10 @@ function scenario(overrides: Partial<IrrigationSimulationInput> = {}): Irrigatio
     node3AmbientTemp: 30,
     node3AmbientRh: 65,
     windKmh: 5,
+    rainfall24hMm: 0,
     previousFfmc: 85,
-    previousDmc: 30,
-    previousDc: 200,
+    previousDmc: 6,
+    previousDc: 15,
     fireLevelOverride: null,
     criticalSoil: 35,
     upperSoil: 75,
@@ -121,6 +122,28 @@ test('very hot peat soil remains a separate emergency trigger from the FWI categ
   assert.equal(result.fire?.soilTemperatureOverride, true);
   assert.equal(result.fire?.trigger, true);
   assert.equal(result.fertilizer.preWetLiters, 8);
+});
+
+test('FWI simulation applies measured 24-hour rainfall to daily moisture codes', () => {
+  const dry = evaluateIrrigationScenario(scenario({
+    node3Online: true,
+    node3AmbientTemp: 30.5,
+    node3AmbientRh: 72,
+    windKmh: 10,
+  }));
+  const wet = evaluateIrrigationScenario(scenario({
+    node3Online: true,
+    node3AmbientTemp: 30.5,
+    node3AmbientRh: 72,
+    windKmh: 10,
+    rainfall24hMm: 20,
+  }));
+
+  assert.ok(dry.fire);
+  assert.ok(wet.fire);
+  assert.ok(wet.fire.ffmc < dry.fire.ffmc);
+  assert.ok(wet.fire.dmc < dry.fire.dmc);
+  assert.ok(wet.fire.dc < dry.fire.dc);
 });
 
 test('fertigation guards block high rain and show the first blocking reason', () => {

@@ -15,6 +15,8 @@ export interface NodeSensorData {
   fwi?: number | null;
   fwi_level?: number | null;
   fwi_status?: string | null;
+  rainfall_24h_mm?: number | null;
+  rainfall_assumed?: boolean | null;
   ffmc?: number | null;
   dmc?: number | null;
   dc?: number | null;
@@ -69,6 +71,8 @@ function normalizeNodeData(row: Record<string, unknown>): NodeSensorData | null 
     fwi: fwi,
     fwi_level: toNumber(row.fwi_level),
     fwi_status: typeof row.fwi_status === 'string' ? row.fwi_status : null,
+    rainfall_24h_mm: toNumber(row.rainfall_24h_mm),
+    rainfall_assumed: typeof row.rainfall_assumed === 'boolean' ? row.rainfall_assumed : null,
     ffmc: toNumber(row.ffmc),
     dmc: toNumber(row.dmc),
     dc: toNumber(row.dc),
@@ -95,6 +99,8 @@ function snapshotToNodeData(snap: MqttSensorSnapshot): NodeSensorData | null {
     fwi: snap.fwi ?? null,
     fwi_level: snap.fwi_level ?? null,
     fwi_status: snap.fwi_status ?? null,
+    rainfall_24h_mm: snap.rainfall_24h_mm ?? null,
+    rainfall_assumed: snap.rainfall_assumed ?? null,
     ffmc: snap.ffmc ?? null,
     dmc: snap.dmc ?? null,
     dc: snap.dc ?? null,
@@ -120,7 +126,14 @@ function isSameValues(a: NodeSensorData | null, b: NodeSensorData | null): boole
     a.session_water === b.session_water &&
     a.valve_status === b.valve_status &&
     a.fwi === b.fwi &&
-    a.fwi_level === b.fwi_level
+    a.fwi_level === b.fwi_level &&
+    a.rainfall_24h_mm === b.rainfall_24h_mm &&
+    a.rainfall_assumed === b.rainfall_assumed &&
+    a.ffmc === b.ffmc &&
+    a.dmc === b.dmc &&
+    a.dc === b.dc &&
+    a.isi === b.isi &&
+    a.bui === b.bui
   );
 }
 
@@ -204,6 +217,13 @@ export function useMultiNodeSensorData() {
         soil_temp: next.soil_temp ?? prev?.soil_temp ?? null,
         fwi: next.fwi ?? prev?.fwi ?? null,
         fwi_level: next.fwi_level ?? prev?.fwi_level ?? null,
+        rainfall_24h_mm: next.rainfall_24h_mm ?? prev?.rainfall_24h_mm ?? null,
+        rainfall_assumed: next.rainfall_assumed ?? prev?.rainfall_assumed ?? null,
+        ffmc: next.ffmc ?? prev?.ffmc ?? null,
+        dmc: next.dmc ?? prev?.dmc ?? null,
+        dc: next.dc ?? prev?.dc ?? null,
+        isi: next.isi ?? prev?.isi ?? null,
+        bui: next.bui ?? prev?.bui ?? null,
       };
       if (isSameValues(prev, merged)) return;
       node3Ref.current = merged;

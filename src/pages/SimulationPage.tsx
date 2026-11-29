@@ -43,6 +43,7 @@ type SimulationForm = {
   humidity1: string;
   humidity2: string;
   rainChance: string;
+  rainfall24hMm: string;
   ph: string;
   node3Online: boolean;
   peatTemperature: string;
@@ -93,6 +94,7 @@ function makeInitialForm(): SimulationForm {
     humidity1: '65',
     humidity2: '62',
     rainChance: '0',
+    rainfall24hMm: '0',
     ph: '6.5',
     node3Online: false,
     peatTemperature: '32',
@@ -118,8 +120,8 @@ function makeInitialForm(): SimulationForm {
     scheduleTime: '',
     scheduleDurationSeconds: '',
     previousFfmc: '85',
-    previousDmc: '30',
-    previousDc: '200',
+    previousDmc: '6',
+    previousDc: '15',
     fireLevelOverride: '',
     criticalSoil: '',
     upperSoil: '',
@@ -365,6 +367,7 @@ export function SimulationPage() {
         humidity: nullableNumber(form.humidity2, 'RH Node 2', 0, 100),
       },
       rainChance: numberValue(form.rainChance, 'Peluang hujan', 0, 100),
+      rainfall24hMm: numberValue(form.rainfall24hMm, 'Curah hujan 24 jam', 0, 500),
       ph: numberValue(form.ph, 'pH larutan', 0, 14),
       phase,
       automaticMode: form.automaticMode,
@@ -817,6 +820,7 @@ export function SimulationPage() {
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumberField id="rain-chance" label="Peluang hujan" value={form.rainChance} onChange={(value) => updateForm('rainChance', value)} unit="%" min={0} max={100} />
+          <NumberField id="rainfall-24h" label="Curah hujan aktual 24 jam" value={form.rainfall24hMm} onChange={(value) => updateForm('rainfall24hMm', value)} unit="mm" min={0} max={500} step={0.1} />
           <NumberField id="solution-ph" label="pH larutan tandon" value={form.ph} onChange={(value) => updateForm('ph', value)} unit="pH" min={0} max={14} step={0.1} />
           <div>
             <label htmlFor="phase-choice" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">Fase tanaman</label>
@@ -827,6 +831,9 @@ export function SimulationPage() {
             </select>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{settingsLoading ? 'Memuat konfigurasi web…' : 'Fase menentukan ambang skor dan faktor dosis.'}</p>
           </div>
+          <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400 sm:col-span-2 lg:col-span-3">
+            Curah hujan 24 jam adalah input terpisah untuk rumus FWI; angka ini tidak diturunkan dari peluang hujan. Default 0 mm berarti simulasi mengasumsikan tidak ada hujan terukur.
+          </p>
         </div>
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
@@ -1344,7 +1351,7 @@ export function SimulationPage() {
                   <Detail label="Node 2 · tanah / suhu / RH" value={`${formatValue(firmwareSimulationResult.dummyInput.node2.soil)}% / ${formatValue(firmwareSimulationResult.dummyInput.node2.temperature)} °C / ${formatValue(firmwareSimulationResult.dummyInput.node2.humidity)}%`} />
                   <Detail label="Node 3 · status" value={firmwareSimulationResult.dummyInput.node3Online ? 'Online (dummy)' : 'Offline'} />
                   <Detail label="Node 3 · suhu tanah / udara / RH" value={`${formatValue(firmwareSimulationResult.dummyInput.node3SoilTemp)} °C / ${formatValue(firmwareSimulationResult.dummyInput.node3AmbientTemp)} °C / ${formatValue(firmwareSimulationResult.dummyInput.node3AmbientRh)}%`} />
-                  <Detail label="Hujan / pH / angin" value={`${formatValue(firmwareSimulationResult.dummyInput.rainChance)}% / ${formatValue(firmwareSimulationResult.dummyInput.ph)} / ${formatValue(firmwareSimulationResult.dummyInput.windKmh)} km/jam`} />
+                  <Detail label="Peluang hujan / aktual 24 jam / pH / angin" value={`${formatValue(firmwareSimulationResult.dummyInput.rainChance)}% / ${formatValue(firmwareSimulationResult.dummyInput.rainfall24hMm)} mm / ${formatValue(firmwareSimulationResult.dummyInput.ph)} / ${formatValue(firmwareSimulationResult.dummyInput.windKmh)} km/jam`} />
                 </dl>
                 <dl>
                   <Detail label="Waktu simulasi" value={`${firmwareSimulationResult.dummyInput.timeValid ? `${String(firmwareSimulationResult.dummyInput.hour).padStart(2, '0')}:${String(firmwareSimulationResult.dummyInput.minute).padStart(2, '0')}` : 'RTC tidak valid'} · ${String(firmwareSimulationResult.dummyInput.day).padStart(2, '0')}/${String(firmwareSimulationResult.dummyInput.month).padStart(2, '0')}`} />

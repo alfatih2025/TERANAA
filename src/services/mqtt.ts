@@ -121,6 +121,8 @@ export interface MqttSensorSnapshot {
   fwi?: number | null;
   fwi_level?: number | null;
   fwi_status?: string | null;
+  rainfall_24h_mm?: number | null;
+  rainfall_assumed?: boolean | null;
   ffmc?: number | null;
   dmc?: number | null;
   dc?: number | null;
@@ -253,6 +255,7 @@ export interface MqttSimulationDummyInputSnapshot {
   node1: { soil: number | null; temperature: number | null; humidity: number | null };
   node2: { soil: number | null; temperature: number | null; humidity: number | null };
   rainChance: number;
+  rainfall24hMm: number;
   ph: number;
   node3Online: boolean;
   node3SoilTemp: number | null;
@@ -376,6 +379,8 @@ const emptySensorSnapshot: MqttSensorSnapshot = {
   fwi: null,
   fwi_level: null,
   fwi_status: null,
+  rainfall_24h_mm: null,
+  rainfall_assumed: null,
   ph: null,
   flow_rate: null,
   total_water: null,
@@ -550,13 +555,20 @@ function setSensorSnapshot(next: SensorDelta, sourceTopic: string, force = false
       fwi: next.fwi !== undefined ? next.fwi : prevNode.fwi,
       fwi_level: next.fwi_level !== undefined ? next.fwi_level : prevNode.fwi_level,
       fwi_status: next.fwi_status !== undefined ? next.fwi_status : prevNode.fwi_status,
+      rainfall_24h_mm: next.rainfall_24h_mm !== undefined ? next.rainfall_24h_mm : prevNode.rainfall_24h_mm,
+      rainfall_assumed: next.rainfall_assumed !== undefined ? next.rainfall_assumed : prevNode.rainfall_assumed,
+      ffmc: next.ffmc !== undefined ? next.ffmc : prevNode.ffmc,
+      dmc: next.dmc !== undefined ? next.dmc : prevNode.dmc,
+      dc: next.dc !== undefined ? next.dc : prevNode.dc,
+      isi: next.isi !== undefined ? next.isi : prevNode.isi,
+      bui: next.bui !== undefined ? next.bui : prevNode.bui,
       updatedAt: now,
       sourceTopic,
     };
 
     // Deduplikasi nilai sensor numerik agar tidak spam re-render
-    const prevKey = `${prevNode.temperature}|${prevNode.humidity}|${prevNode.soil_moisture}|${prevNode.ph}|${prevNode.flow_rate}|${prevNode.fwi}`;
-    const nextKey = `${mergedNode.temperature}|${mergedNode.humidity}|${mergedNode.soil_moisture}|${mergedNode.ph}|${mergedNode.flow_rate}|${mergedNode.fwi}`;
+    const prevKey = `${prevNode.temperature}|${prevNode.humidity}|${prevNode.soil_moisture}|${prevNode.ph}|${prevNode.flow_rate}|${prevNode.fwi}|${prevNode.rainfall_24h_mm}|${prevNode.rainfall_assumed}|${prevNode.ffmc}|${prevNode.dmc}|${prevNode.dc}|${prevNode.isi}|${prevNode.bui}`;
+    const nextKey = `${mergedNode.temperature}|${mergedNode.humidity}|${mergedNode.soil_moisture}|${mergedNode.ph}|${mergedNode.flow_rate}|${mergedNode.fwi}|${mergedNode.rainfall_24h_mm}|${mergedNode.rainfall_assumed}|${mergedNode.ffmc}|${mergedNode.dmc}|${mergedNode.dc}|${mergedNode.isi}|${mergedNode.bui}`;
 
     sensorSnapshotByNode.set(nodeId, mergedNode);
 
@@ -859,6 +871,7 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
     ? false
     : parseBoolean(input.forceBiologicalWindow);
   const rainChance = requiredNumber('rainChance');
+  const rainfall24hMm = requiredNumber('rainfall24hMm');
   const ph = requiredNumber('ph');
   const windKmh = requiredNumber('windKmh');
   const hour = requiredNumber('hour');
@@ -888,6 +901,9 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
     typeof scheduleEnabled !== 'boolean' ||
     typeof forceBiologicalWindow !== 'boolean' ||
     rainChance === null ||
+    rainfall24hMm === null ||
+    rainfall24hMm < 0 ||
+    rainfall24hMm > 500 ||
     ph === null ||
     windKmh === null ||
     hour === null ||
@@ -917,6 +933,7 @@ function parseSimulationDummyInput(value: unknown): MqttSimulationDummyInputSnap
       humidity: nullableNumber(node2, 'humidity') ?? null,
     },
     rainChance,
+    rainfall24hMm,
     ph,
     node3Online,
     node3SoilTemp: nullableNumber(input, 'node3SoilTemp') ?? null,
@@ -1117,6 +1134,8 @@ function normalizeJsonSensorPayload(payload: string): SensorDelta | null {
       fwi: ('fwi' in obj) ? parseNumeric(obj.fwi) : (('fwi_score' in obj) ? parseNumeric(obj.fwi_score) : undefined),
       fwi_level: 'fwi_level' in obj ? parseNumeric(obj.fwi_level) : undefined,
       fwi_status: typeof obj.fwi_status === 'string' ? obj.fwi_status : undefined,
+      rainfall_24h_mm: 'rainfall_24h_mm' in obj ? parseNumeric(obj.rainfall_24h_mm) : undefined,
+      rainfall_assumed: 'rainfall_assumed' in obj ? parseBoolean(obj.rainfall_assumed) : undefined,
       ph: 'ph' in obj ? phVal : undefined,
       flow_rate: 'flow_rate' in obj ? flowRate : undefined,
       total_water: ('total_water' in obj || 'total_liters' in obj) ? totalWater : undefined,

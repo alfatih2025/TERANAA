@@ -56,7 +56,7 @@ export function Monitoring() {
       const snap = getNodeSensorSnapshot(activeNode);
       if (!snap) return;
 
-      const valueKey = `${snap.temperature}|${snap.humidity}|${snap.soil_moisture}|${snap.soil_temp}|${snap.fwi}|${snap.ph}|${snap.flow_rate}|${snap.total_water}`;
+      const valueKey = `${snap.temperature}|${snap.humidity}|${snap.soil_moisture}|${snap.soil_temp}|${snap.fwi}|${snap.ffmc}|${snap.dmc}|${snap.dc}|${snap.isi}|${snap.bui}|${snap.rainfall_24h_mm}|${snap.rainfall_assumed}|${snap.ph}|${snap.flow_rate}|${snap.total_water}`;
       if (valueKey === lastValueKeyRef.current) return;
       lastValueKeyRef.current = valueKey;
 
@@ -77,6 +77,13 @@ export function Monitoring() {
           fwi: snap.fwi ?? null,
           fwi_level: snap.fwi_level ?? null,
           fwi_status: snap.fwi_status ?? null,
+          rainfall_24h_mm: snap.rainfall_24h_mm ?? null,
+          rainfall_assumed: snap.rainfall_assumed ?? null,
+          ffmc: snap.ffmc ?? null,
+          dmc: snap.dmc ?? null,
+          dc: snap.dc ?? null,
+          isi: snap.isi ?? null,
+          bui: snap.bui ?? null,
           created_at: snap.updatedAt || new Date().toISOString()
         };
 

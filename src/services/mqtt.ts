@@ -2204,7 +2204,7 @@ export async function sendDummyWeatherDataToEsp32(
     (_topic, message) => {
       const parsed = parseMqttJsonPayload(message);
       return parsed?.request_id === requestId &&
-        (parsed.state === 'evaluated' || parsed.state === 'rejected');
+        (parsed.state === 'evaluated' || parsed.state === 'stopped' || parsed.state === 'rejected');
     },
     15_000,
     { retain: false, qos: 1 },

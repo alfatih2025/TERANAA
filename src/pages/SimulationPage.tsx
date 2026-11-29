@@ -829,7 +829,7 @@ export function SimulationPage() {
         </div>
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
-            Saat mode simulasi aktif, nilai memperbarui input evaluator otomatis; di luar mode simulasi, nilai hanya untuk pratinjau TFT/web.
+            Saat mode simulasi aktif atau eksekusi fisik P4 dari simulasi masih berjalan, hujan ≥85% menghentikan irigasi jika prioritas 1/2 tidak aktif. Ambang soil kritis dan atas dari input eksekusi dipakai untuk menjaga prioritas dan cutoff. Di luar kondisi tersebut, data hanya untuk pratinjau.
           </p>
           <button
             type="button"
@@ -848,7 +848,7 @@ export function SimulationPage() {
         )}
         {dummyWeatherUpdateResult?.dummyWeatherUpdate && (
           <p className="mt-3 rounded-xl border border-blue-300 bg-blue-50 p-3 text-sm leading-6 text-blue-950 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100" role="status" aria-live="polite">
-            ESP32 mengonfirmasi: hujan {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.rainChance)}%, pH {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.ph)}, fase {dummyWeatherUpdateResult.dummyWeatherUpdate.phase}. {simulationModeRunning ? 'Input simulasi aktif diperbarui dan dapat memicu aktuator fisik.' : 'Nilai hanya tampil untuk pratinjau; relay tidak diubah.'} Peluang hujan BMKG produksi tetap dikirim terpisah dari status mode simulasi.
+            {dummyWeatherUpdateResult.message} Hujan {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.rainChance)}%, pH {formatValue(dummyWeatherUpdateResult.dummyWeatherUpdate.ph)}, fase {dummyWeatherUpdateResult.dummyWeatherUpdate.phase}. Peluang hujan BMKG produksi tetap dikirim terpisah dari status mode simulasi.
           </p>
         )}
         {(!mqttConnected || !espOnline) && (
@@ -990,7 +990,7 @@ export function SimulationPage() {
         </div>
         <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
           <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
-            Uji prioritas 3 saat irigasi fisik sedang ON: masukkan peluang hujan ≥85% di atas, lalu kirim guard. ESP32 mempertahankan prioritas 1 dan 2 bila kebakaran atau tanah kritis masih aktif.
+            Uji prioritas 3 dengan sensor produksi saat irigasi fisik ON: masukkan peluang hujan ≥85% di atas, lalu kirim guard. Untuk menguji dengan nilai dummy saat eksekusi fisik P4, kirim data cuaca dummy melalui tombol di atas. ESP32 mempertahankan prioritas 1 dan 2 bila kebakaran atau tanah kritis masih aktif.
           </p>
           <button
             type="button"
